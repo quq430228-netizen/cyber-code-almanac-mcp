@@ -8,6 +8,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import unicodedata
 import unittest
 import urllib.error
 import urllib.request
@@ -103,6 +104,13 @@ class TestAlmanacEngine(unittest.TestCase):
         for style in ("python", "js", "block", "plain"):
             tal = ae.draw_cyber_talisman("镇压Bug", "测试道友", style)
             self.assertIn("太 虚 赛 博 灵 符", tal["ascii_comment"])
+        for wish in ae.TALISMAN_THEMES:
+            tal = ae.draw_cyber_talisman(wish, "赛博道友", "plain")
+            lines = tal["raw_box"].splitlines()
+            widths = [ae._visual_width(ln) for ln in lines]
+            self.assertEqual(len(set(widths)), 1, f"{wish} box width mismatch: {widths}")
+            ambiguous = [ch for ch in tal["raw_box"] if unicodedata.east_asian_width(ch) == "A"]
+            self.assertEqual(ambiguous, [], f"{wish} contains ambiguous-width chars: {ambiguous}")
 
 
 class TestMCPStdioSubprocess(unittest.TestCase):

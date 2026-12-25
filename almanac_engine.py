@@ -27,6 +27,7 @@ import shutil
 import subprocess
 import sys
 import time
+import unicodedata
 from ctypes import wintypes
 from pathlib import Path
 from typing import Any
@@ -1503,11 +1504,14 @@ TALISMAN_THEMES: dict[str, dict[str, str]] = {
 }
 
 
+def _visual_width(text: str) -> int:
+    """按终端等宽显示宽度计算（CJK 全角/宽字符=2，其余=1）。"""
+    return sum(2 if unicodedata.east_asian_width(ch) in ("F", "W") else 1 for ch in text)
+
+
 def _pad_visual(text: str, width: int) -> str:
-    """按大致终端显示宽度（CJK=2，ASCII=1）居中填充。"""
-    def vw(s: str) -> int:
-        return sum(2 if ord(ch) > 127 else 1 for ch in s)
-    cur = vw(text)
+    """按精确等宽宽度居中填充。"""
+    cur = _visual_width(text)
     if cur >= width:
         return text
     left = (width - cur) // 2
@@ -1521,7 +1525,7 @@ def draw_cyber_talisman(
     comment_style: str = "python",
     telemetry: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
-    """生成可粘贴进源代码的 ASCII/Unicode 灵符 + 前端 SVG 灵符元数据。"""
+    """生成可粘贴进源代码的等宽 ASCII 灵符 + 前端 SVG 灵符元数据（零东亚歧义宽度字符）。"""
     if telemetry is None:
         telemetry = collect_telemetry()
 
@@ -1531,24 +1535,31 @@ def draw_cyber_talisman(
     now = _dt.datetime.now().astimezone()
     gz = compute_ganzhi_and_wuxing(now, telemetry)
     serial = hashlib.sha256(f"{w_key}|{holder}|{now.strftime('%Y%m%d%H')}|{telemetry['cpu_percent']}".encode("utf-8")).hexdigest()[:6].upper()
+    mantra_ascii = theme["mantra"].replace("·", "/")
+    glyph_word = theme["glyph"].split("·")[-1]
+    inner_box_w = 20
+    inner_line1 = _pad_visual("敕    令", inner_box_w)
+    inner_line2 = _pad_visual(f"{glyph_word}  镇  宅", inner_box_w)
 
-    inner = 38
+    inner = 42
+    top_border = "+" + "=" * inner + "+"
+    mid_border = "+" + "-" * inner + "+"
     body_lines = [
-        "╔" + "═" * inner + "╗",
-        "║" + _pad_visual("★  太 虚 赛 博 灵 符  ★", inner) + "║",
-        "╠" + "═" * inner + "╣",
-        "║" + _pad_visual(f"【 {theme['title']} 】", inner) + "║",
-        "║" + _pad_visual("┌────────────┐", inner) + "║",
-        "║" + _pad_visual("│   敕  令   │", inner) + "║",
-        "║" + _pad_visual(f"│ {theme['glyph'].split('·')[-1]}  镇  宅 │", inner) + "║",
-        "║" + _pad_visual("└────────────┘", inner) + "║",
-        "║" + _pad_visual("☯  01001101 · 10110010  ☯", inner) + "║",
-        "║" + _pad_visual(theme["mantra"], inner) + "║",
-        "╟" + "─" * inner + "╢",
-        "║" + _pad_visual(f"奉符人: {holder} | {gz['day_gz']}日 {gz['shichen_name']}", inner) + "║",
-        "║" + _pad_visual(f"天象: CPU {telemetry['cpu_percent']:.0f}% | RAM {telemetry['memory_percent']:.0f}% | 符号 {serial}", inner) + "║",
-        "║" + _pad_visual(f"印玺: [{theme['seal']}] 急急如律令", inner) + "║",
-        "╚" + "═" * inner + "╝",
+        top_border,
+        "|" + _pad_visual("*  太 虚 赛 博 灵 符  *", inner) + "|",
+        top_border,
+        "|" + _pad_visual(f"[ {theme['title']} ]", inner) + "|",
+        "|" + _pad_visual("+" + "-" * inner_box_w + "+", inner) + "|",
+        "|" + _pad_visual("|" + inner_line1 + "|", inner) + "|",
+        "|" + _pad_visual("|" + inner_line2 + "|", inner) + "|",
+        "|" + _pad_visual("+" + "-" * inner_box_w + "+", inner) + "|",
+        "|" + _pad_visual("*  01001101 - 10110010  *", inner) + "|",
+        "|" + _pad_visual(mantra_ascii, inner) + "|",
+        mid_border,
+        "|" + _pad_visual(f"奉符人: {holder} / {gz['day_gz']}日 {gz['shichen_name']}", inner) + "|",
+        "|" + _pad_visual(f"CPU {telemetry['cpu_percent']:.0f}% | RAM {telemetry['memory_percent']:.0f}% | NO.{serial}", inner) + "|",
+        "|" + _pad_visual(f"印玺:[{theme['seal']}] 急急如律令", inner) + "|",
+        top_border,
     ]
 
     style_key = (comment_style or "python").strip().lower()

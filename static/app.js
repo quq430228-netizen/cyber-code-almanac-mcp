@@ -553,8 +553,10 @@
     };
     const p = palettes[data.palette] || palettes.cinnabar;
     const chars = data.title.split("");
+    const step = Math.min(25, Math.floor(164 / Math.max(1, chars.length)));
+    const startY = 114;
     const verticalTitle = chars.map((ch, i) =>
-      `<text x="112" y="${120 + i * 28}" text-anchor="middle" fill="${p.ink}" font-family="STKaiti,KaiTi,serif" font-size="24" font-weight="800">${escHtml(ch)}</text>`
+      `<text x="112" y="${startY + i * step}" text-anchor="middle" fill="${p.ink}" font-family="STKaiti,KaiTi,serif" font-size="22" font-weight="800">${escHtml(ch)}</text>`
     ).join("");
     return `<svg viewBox="0 0 224 356" width="224" height="356" style="border-radius:14px;box-shadow:0 12px 30px rgba(0,0,0,0.55)">
       <defs>
@@ -813,15 +815,41 @@
       ctx.roundRect(92, 1030, W - 184, 210, 16);
       ctx.fill(); ctx.stroke();
 
-      ctx.textAlign = "center";
+      // 用 Canvas 矢量绘制六爻卦象，避免默认字体缺字方框
+      const barX = 136;
+      const barW = 92;
+      const topY = 1076;
+      const gapY = 21;
+      for (let i = 5; i >= 0; i--) {
+        const line = (hex.lines || []).find((l) => l.index === i);
+        const y = topY + (5 - i) * gapY;
+        const isYang = line ? line.is_yang : true;
+        const isMoving = line ? line.is_moving : false;
+        if (isYang) {
+          ctx.fillStyle = "#FDE68A";
+          ctx.fillRect(barX, y, barW, 10);
+        } else {
+          ctx.fillStyle = "#67E8F9";
+          ctx.fillRect(barX, y, 39, 10);
+          ctx.fillRect(barX + 53, y, 39, 10);
+        }
+        if (isMoving) {
+          ctx.fillStyle = "#EF4444";
+          ctx.beginPath();
+          ctx.arc(barX + barW + 14, y + 5, 5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      ctx.textAlign = "left";
       ctx.fillStyle = "#FDE68A";
       ctx.font = "bold 36px STKaiti, KaiTi, serif";
-      ctx.fillText(`${hex.primary.unicode_hexagram} 第${hex.primary.number}卦 · ${hex.primary.name}（${hex.primary.grade}）`, W / 2, 1094);
+      ctx.fillText(`第${hex.primary.number}卦 · ${hex.primary.name}（${hex.primary.grade}）`, 272, 1102);
       ctx.fillStyle = "#E2E8F0";
       ctx.font = "24px sans-serif";
       const text = hex.primary.cyber_interpretation;
-      ctx.fillText(text.slice(0, 30), W / 2, 1148);
-      if (text.length > 30) ctx.fillText(text.slice(30, 62), W / 2, 1188);
+      ctx.fillText(text.slice(0, 26), 272, 1152);
+      if (text.length > 26) ctx.fillText(text.slice(26, 54), 272, 1190);
     } else {
       ctx.fillStyle = "rgba(239,68,68,0.14)";
       ctx.strokeStyle = "#EF4444";
