@@ -1,0 +1,473 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>赛博赛半仙 · 太虚代码黄历 MCP 外挂 v2.0</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+  <div class="ambient-bg" aria-hidden="true">
+    <div class="orb orb-gold"></div>
+    <div class="orb orb-cyan"></div>
+    <div class="grid-overlay"></div>
+  </div>
+
+  <!-- 顶栏 HUD -->
+  <header class="topbar">
+    <div class="brand">
+      <div class="brand-crest" aria-hidden="true">
+        <svg viewBox="0 0 48 48" class="crest-svg">
+          <circle cx="24" cy="24" r="21" fill="none" stroke="currentColor" stroke-width="1.6" stroke-dasharray="4 3" class="spin-slow" />
+          <circle cx="24" cy="24" r="15" fill="rgba(245,158,11,0.12)" stroke="currentColor" stroke-width="1.8" />
+          <path d="M24 9 A15 15 0 0 1 24 39 A7.5 7.5 0 0 1 24 24 A7.5 7.5 0 0 0 24 9 Z" fill="currentColor" />
+          <circle cx="24" cy="16.5" r="2.2" fill="#070B14" />
+          <circle cx="24" cy="31.5" r="2.2" fill="currentColor" />
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-title">赛博赛半仙 · 太虚代码黄历 <span class="ver-pill">MCP v2.0</span></div>
+        <div class="brand-sub">
+          <span id="hdr-ganzhi">历法载入中…</span>
+          <span class="dot-sep">·</span>
+          <span id="hdr-mcp-badge" class="mcp-badge">MCP 检测中</span>
+        </div>
+      </div>
+    </div>
+
+    <div class="topbar-controls">
+      <div class="mode-switch" role="group" aria-label="AI 解读模式">
+        <button class="mode-btn active" data-mode="offline" title="离线规则天机引擎（非真大模型）">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M10 2l2.4 5.2L18 8l-4 4 1 5.6-5-2.8-5 2.8 1-5.6-4-4 5.6-.8z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+          本地天机
+        </button>
+        <button class="mode-btn" data-mode="bridge" title="复用本机 Edge 免 Key Gemini 桥接">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="7" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M3 10h14M10 3a11 11 0 0 1 0 14M10 3a11 11 0 0 0 0 14" fill="none" stroke="currentColor" stroke-width="1.4"/></svg>
+          Edge 免Key
+        </button>
+        <button class="mode-btn" data-mode="api" title="自定义 OpenAI 兼容或 Gemini API">
+          <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M11 2L4 11h5l-1 7 8-9h-5l0-7z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/></svg>
+          API 极速
+        </button>
+      </div>
+
+      <button id="btn-sound" class="icon-btn" title="音效开关（木鱼/铜钱/钟磬）" aria-pressed="true">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M3 8h3l4-3v10l-4-3H3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round"/><path id="sound-wave" d="M13 7a4 4 0 0 1 0 6M15.5 4.8a7 7 0 0 1 0 10.4" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </button>
+      <button id="btn-open-mcp-guide" class="chip-btn">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M7 4v4M13 4v4M5 8h10v3a5 5 0 0 1-10 0V8zM10 16v2" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        MCP 接入
+      </button>
+      <button id="btn-open-archive" class="chip-btn">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><path d="M4 4h12v12H4zM7 8h6M7 12h4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        卦档
+      </button>
+      <button id="btn-open-poster" class="chip-btn chip-gold">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><rect x="3" y="3" width="14" height="14" rx="2" fill="none" stroke="currentColor" stroke-width="1.6"/><circle cx="7.5" cy="7.5" r="1.4" fill="currentColor"/><path d="M4 14l4-4 3 3 2-2 3 3" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        镇宅海报
+      </button>
+      <button id="btn-open-api" class="chip-btn">
+        <svg viewBox="0 0 20 20" aria-hidden="true"><circle cx="10" cy="10" r="3" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M15.3 4.7l-1.4 1.4M6.1 13.9l-1.4 1.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
+        API
+      </button>
+    </div>
+  </header>
+
+  <!-- 三栏主体 -->
+  <main class="workspace">
+    <!-- 左栏：坐堂半仙 + 实时硬件天象 + 电子木鱼 -->
+    <aside class="panel col-left">
+      <section class="card master-card">
+        <div class="section-head">
+          <h2>坐堂半仙</h2>
+          <span id="mode-truth-badge" class="truth-badge offline">本地天机（非真 AI）</span>
+        </div>
+        <div class="master-tabs" id="master-tabs" role="tablist" aria-label="切换坐堂半仙"></div>
+        <div class="master-stage">
+          <div id="master-portrait" class="master-portrait" aria-hidden="true"></div>
+          <div class="master-dialogue">
+            <div class="master-name" id="master-name">太虚道长 · 玄微子</div>
+            <p class="master-bubble" id="master-bubble">正在观星测算本机天象…</p>
+          </div>
+        </div>
+      </section>
+
+      <section class="card telemetry-card">
+        <div class="section-head">
+          <h2>硅基天象仪</h2>
+          <div class="head-actions">
+            <span id="tel-source-pill" class="mini-pill">—</span>
+            <button id="btn-refresh-tel" class="mini-btn" title="立即刷新真实硬件天象">刷新</button>
+          </div>
+        </div>
+
+        <div class="gauge-grid">
+          <div class="gauge-item">
+            <div class="gauge-label"><span>CPU 负载</span><strong id="tel-cpu">—%</strong></div>
+            <div class="meter"><div id="bar-cpu" class="meter-fill fill-gold"></div></div>
+          </div>
+          <div class="gauge-item">
+            <div class="gauge-label"><span>内存水位</span><strong id="tel-ram">—%</strong></div>
+            <div class="meter"><div id="bar-ram" class="meter-fill fill-cyan"></div></div>
+          </div>
+          <div class="gauge-item">
+            <div class="gauge-label"><span>磁盘占用</span><strong id="tel-disk">—%</strong></div>
+            <div class="meter"><div id="bar-disk" class="meter-fill fill-emerald"></div></div>
+          </div>
+        </div>
+
+        <div class="sparkline-wrap">
+          <svg id="cpu-sparkline" viewBox="0 0 260 44" preserveAspectRatio="none" aria-label="CPU 实时波动折线"></svg>
+          <div class="tel-meta" id="tel-meta">进程 — · 开机 —h · Py —</div>
+        </div>
+
+        <div class="wuxing-box">
+          <svg id="wuxing-radar" viewBox="0 0 220 185" aria-label="硅基五行雷达图"></svg>
+          <div class="wuxing-summary" id="wuxing-summary">五行平衡计算中…</div>
+        </div>
+      </section>
+
+      <section class="card wooden-fish-card">
+        <div class="section-head">
+          <h2>赛博电子木鱼</h2>
+          <span class="mini-pill gold" id="merit-rank">见习码农</span>
+        </div>
+        <div class="fish-row">
+          <button id="btn-knock-fish" class="fish-btn" aria-label="敲击赛博电子木鱼积攒功德">
+            <svg viewBox="0 0 80 60" class="fish-svg" aria-hidden="true">
+              <ellipse cx="40" cy="34" rx="28" ry="20" fill="url(#fishGrad)" stroke="#FDE68A" stroke-width="2" />
+              <path d="M18 35 Q40 42 62 35" fill="none" stroke="#451A03" stroke-width="3.2" stroke-linecap="round" />
+              <circle cx="54" cy="27" r="3" fill="#451A03" />
+              <circle cx="28" cy="25" r="2" fill="#FEF3C7" opacity="0.65" />
+              <defs>
+                <radialGradient id="fishGrad" cx="35%" cy="30%" r="75%">
+                  <stop offset="0%" stop-color="#FDE68A" />
+                  <stop offset="55%" stop-color="#D97706" />
+                  <stop offset="100%" stop-color="#78350F" />
+                </radialGradient>
+              </defs>
+            </svg>
+            <span class="fish-float-layer" id="fish-float-layer" aria-hidden="true"></span>
+          </button>
+          <div class="merit-stats">
+            <div class="merit-num" id="merit-count">0</div>
+            <div class="merit-caption">赛博功德 · Bug 退散</div>
+            <div class="merit-tip">点击或聚焦按空格敲击</div>
+          </div>
+        </div>
+      </section>
+    </aside>
+
+    <!-- 中栏：五合一太虚天机坛 -->
+    <section class="panel col-center">
+      <nav class="altar-tabs" role="tablist" aria-label="太虚天机功能切换">
+        <button class="altar-tab active" data-tab="almanac" role="tab" aria-selected="true">今日黄历</button>
+        <button class="altar-tab" data-tab="hexagram" role="tab" aria-selected="false">六爻摇卦</button>
+        <button class="altar-tab" data-tab="answer" role="tab" aria-selected="false">答案之书</button>
+        <button class="altar-tab" data-tab="fengshui" role="tab" aria-selected="false">风水 & 择吉</button>
+        <button class="altar-tab" data-tab="talisman" role="tab" aria-selected="false">请镇宅符</button>
+      </nav>
+
+      <!-- Tab 1: 今日黄历 -->
+      <div class="tab-pane active" id="pane-almanac" role="tabpanel">
+        <div class="almanac-toolbar">
+          <div class="chip-group" id="focus-chips"></div>
+          <button id="btn-interpret-almanac" class="primary-btn small">请半仙深度批命</button>
+        </div>
+
+        <div class="sky-banner">
+          <div class="fortune-seal" id="alm-seal">
+            <span class="seal-grade" id="alm-badge">吉</span>
+            <span class="seal-score" id="alm-score">—</span>
+          </div>
+          <div class="sky-body">
+            <div class="sky-top">
+              <strong id="alm-level">推演中…</strong>
+              <span class="sky-tag" id="alm-sky-title">—</span>
+            </div>
+            <p id="alm-sky-summary">正在采集本机真实硬件天象…</p>
+            <div class="sky-chips" id="alm-sky-tags"></div>
+          </div>
+        </div>
+
+        <div class="yiji-grid">
+          <div class="yiji-col yi-col">
+            <h3><span class="yiji-dot yi">宜</span>今日宜</h3>
+            <ul id="alm-yi-list" class="yiji-list"></ul>
+          </div>
+          <div class="yiji-col ji-col">
+            <h3><span class="yiji-dot ji">忌</span>今日忌</h3>
+            <ul id="alm-ji-list" class="yiji-list"></ul>
+          </div>
+        </div>
+
+        <div class="lucky-grid" id="alm-lucky-grid"></div>
+        <blockquote class="verse-box" id="alm-verse"></blockquote>
+        <div class="interpret-box" id="interpret-output-almanac" hidden></div>
+      </div>
+
+      <!-- Tab 2: 六爻摇卦 -->
+      <div class="tab-pane" id="pane-hexagram" role="tabpanel">
+        <div class="divine-input-row">
+          <input id="hex-question" type="text" class="text-input" placeholder="默念或输入所问之事，如：周五晚要不要上线这个热修复？" maxlength="120" />
+          <button id="btn-toss-one" class="chip-btn chip-gold">摇一爻 (<span id="toss-step">0/6</span>)</button>
+          <button id="btn-divine-all" class="primary-btn">一键六爻成卦</button>
+        </div>
+        <div class="preset-row" id="hex-presets"></div>
+
+        <div class="coin-arena">
+          <div class="coins-row" id="coins-row">
+            <div class="coin" data-coin="0"><span>乾</span></div>
+            <div class="coin" data-coin="1"><span>坤</span></div>
+            <div class="coin" data-coin="2"><span>元</span></div>
+          </div>
+          <div class="coin-status" id="coin-status">点击「摇一爻」逐次手摇金钱课（自初爻起），或点「一键六爻成卦」融合硬件熵秒起。</div>
+        </div>
+
+        <div class="hex-result-grid" id="hex-result-area">
+          <div class="hex-stack-card">
+            <div class="subhead">本卦卦象（上爻→初爻）</div>
+            <div id="hex-lines-visual" class="hex-lines-visual"></div>
+          </div>
+          <div class="hex-detail-card" id="hex-detail-card">
+            <div class="empty-hint">起卦后在此揭晓完整周易六十四卦判词、动爻演化与三步工程行动指南。</div>
+          </div>
+        </div>
+        <div class="hex-actions">
+          <button id="btn-interpret-hex" class="primary-btn small" disabled>请半仙深度解卦</button>
+          <button id="btn-reset-coins" class="mini-btn">重新起卦</button>
+          <button id="btn-copy-hex" class="mini-btn" disabled>复制卦辞 Markdown</button>
+        </div>
+        <div class="interpret-box" id="interpret-output-hexagram" hidden></div>
+      </div>
+
+      <!-- Tab 3: 答案之书 -->
+      <div class="tab-pane" id="pane-answer" role="tabpanel">
+        <div class="divine-input-row">
+          <input id="ans-question" type="text" class="text-input" placeholder="在心中默念一个令你纠结的选择或 Bug（可选）…" maxlength="100" />
+          <select id="ans-chapter" class="select-input" aria-label="答案之书章节">
+            <option value="all">全部 128 签</option>
+          </select>
+          <button id="btn-draw-answer" class="primary-btn">翻开命运之页</button>
+        </div>
+
+        <div class="grimoire-stage">
+          <div class="grimoire-card" id="grimoire-card">
+            <div class="grimoire-page-no" id="ans-page-no">BOOK OF ANSWERS · 128</div>
+            <div class="grimoire-chapter" id="ans-chapter-tag">太虚赛博秘卷</div>
+            <div class="grimoire-quote" id="ans-quote">凝神静气，点击「翻开命运之页」</div>
+            <div class="grimoire-en" id="ans-en">Focus your question and reveal the page.</div>
+            <div class="grimoire-sub" id="ans-sub">融合本机实时 CPU 与内存波形计算的共鸣签文。</div>
+            <div class="resonance-bar-wrap">
+              <span>硬件共鸣度</span>
+              <div class="meter"><div id="ans-res-bar" class="meter-fill fill-gold" style="width:0%"></div></div>
+              <strong id="ans-res-pct">—%</strong>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Tab 4: Git 风水 & 十二时辰择吉 / 测名 -->
+      <div class="tab-pane" id="pane-fengshui" role="tabpanel">
+        <div class="subcard">
+          <div class="section-head">
+            <h3>Git 仓库风水堪舆</h3>
+            <span class="mini-pill">真实 git status / log 扫描</span>
+          </div>
+          <div class="divine-input-row">
+            <input id="fs-path" type="text" class="text-input" placeholder="输入本地 Git 仓库或文件夹路径…" />
+            <button id="btn-scan-fs" class="primary-btn small">开始堪舆</button>
+          </div>
+          <div id="fs-result" class="fs-result"></div>
+        </div>
+
+        <div class="subcard">
+          <div class="section-head">
+            <h3>十二时辰择吉 & 变量/项目测名</h3>
+          </div>
+          <div class="divine-input-row">
+            <select id="aus-action" class="select-input" aria-label="动作类型"></select>
+            <input id="aus-identifier" type="text" class="text-input" placeholder="可选：输入待测变量/分支/项目名，如 tmpDataFinal2" />
+            <button id="btn-calc-aus" class="chip-btn chip-gold">测算吉时</button>
+          </div>
+          <div id="aus-timeline" class="timeline-grid"></div>
+          <div id="aus-naming" class="naming-result"></div>
+        </div>
+      </div>
+
+      <!-- Tab 5: 镇宅电子灵符 -->
+      <div class="tab-pane" id="pane-talisman" role="tabpanel">
+        <div class="divine-input-row">
+          <select id="tal-wish" class="select-input" aria-label="灵符心愿"></select>
+          <input id="tal-keeper" type="text" class="text-input" value="赛博道友" placeholder="奉符人昵称" maxlength="14" />
+          <select id="tal-style" class="select-input" aria-label="注释格式">
+            <option value="python">Python / Shell (#)</option>
+            <option value="js">JS / Go / Rust (//)</option>
+            <option value="block">C / CSS (/* */)</option>
+            <option value="plain">纯文本 / Markdown</option>
+          </select>
+          <button id="btn-draw-talisman" class="primary-btn small">敕令请符</button>
+        </div>
+
+        <div class="talisman-grid">
+          <div class="talisman-svg-wrap" id="talisman-svg-wrap"></div>
+          <div class="talisman-code-wrap">
+            <div class="section-head">
+              <h3>源码镇宅注释符</h3>
+              <button id="btn-copy-talisman" class="chip-btn chip-gold">一键复制贴入代码</button>
+            </div>
+            <pre id="talisman-ascii" class="code-box"></pre>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 右栏：MCP 实时演练沙盒 -->
+    <aside class="panel col-right">
+      <section class="card mcp-lab-card">
+        <div class="section-head">
+          <h2>MCP 实时演练台</h2>
+          <span class="mini-pill cyan" id="mcp-elapsed">就绪</span>
+        </div>
+        <p class="muted-note">真实走 JSON-RPC 2.0 协议分发器（与 Stdio / <code>POST /mcp</code> 完全同源）。</p>
+
+        <div class="lab-controls">
+          <label class="field-label" for="mcp-method-select">调用方法 / 工具</label>
+          <select id="mcp-method-select" class="select-input full"></select>
+
+          <label class="field-label" for="mcp-args-input">JSON 参数（arguments / params）</label>
+          <textarea id="mcp-args-input" class="code-textarea" rows="4" spellcheck="false">{}</textarea>
+
+          <div class="lab-btn-row">
+            <button id="btn-run-mcp" class="primary-btn full">发送真实 MCP 调用</button>
+            <button id="btn-copy-mcp-resp" class="mini-btn">复制响应</button>
+          </div>
+        </div>
+
+        <div class="rpc-viewer">
+          <div class="rpc-label">Request JSON-RPC</div>
+          <pre id="mcp-req-out" class="rpc-box"></pre>
+          <div class="rpc-label">Response JSON-RPC</div>
+          <pre id="mcp-resp-out" class="rpc-box resp"></pre>
+        </div>
+      </section>
+
+      <section class="card quick-cfg-card">
+        <div class="section-head">
+          <h2>快速挂载配置</h2>
+          <button id="btn-copy-cfg-quick" class="mini-btn">复制</button>
+        </div>
+        <div class="cfg-tabs" id="quick-cfg-tabs">
+          <button class="cfg-tab active" data-cfg="antigravity">Antigravity</button>
+          <button class="cfg-tab" data-cfg="claude_desktop">Claude</button>
+          <button class="cfg-tab" data-cfg="cursor">Cursor</button>
+          <button class="cfg-tab" data-cfg="streamable_http">HTTP /mcp</button>
+        </div>
+        <pre id="quick-cfg-code" class="code-box compact"></pre>
+      </section>
+    </aside>
+  </main>
+
+  <!-- 弹窗：API 设置 -->
+  <div class="modal-backdrop" id="modal-api" hidden>
+    <div class="modal-card" role="dialog" aria-modal="true" aria-labelledby="modal-api-title">
+      <div class="modal-head">
+        <h3 id="modal-api-title">自定义大模型 API 设置</h3>
+        <button class="modal-close" data-close="modal-api" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <p class="muted-note">API Key <strong>仅保存在你的浏览器 localStorage</strong>（<code>cyber_code_almanac_api_v1</code>），绝不写入后端文件、日志或 GitHub。</p>
+        <div class="preset-pills">
+          <button class="mini-btn" data-preset="deepseek">填充 DeepSeek</button>
+          <button class="mini-btn" data-preset="siliconflow">填充硅基流动</button>
+          <button class="mini-btn" data-preset="gemini">填充 Gemini</button>
+        </div>
+        <label class="field-label">协议类型</label>
+        <select id="api-provider" class="select-input full">
+          <option value="openai">OpenAI 兼容（DeepSeek / 硅基流动 / 自定义）</option>
+          <option value="gemini">Google Gemini 原生 REST</option>
+        </select>
+        <label class="field-label">Base URL</label>
+        <input id="api-base-url" type="text" class="text-input full" placeholder="https://api.deepseek.com/v1" />
+        <label class="field-label">模型名称</label>
+        <input id="api-model" type="text" class="text-input full" placeholder="deepseek-chat" />
+        <label class="field-label">API Key</label>
+        <input id="api-key" type="password" class="text-input full" placeholder="sk-..." autocomplete="off" />
+      </div>
+      <div class="modal-foot">
+        <button id="btn-clear-api" class="chip-btn">清空密钥</button>
+        <button id="btn-save-api" class="primary-btn small">保存到浏览器本地</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：MCP 接入指南 -->
+  <div class="modal-backdrop" id="modal-mcp-guide" hidden>
+    <div class="modal-card wide" role="dialog" aria-modal="true" aria-labelledby="modal-mcp-title">
+      <div class="modal-head">
+        <h3 id="modal-mcp-title">MCP 接入指南与总开关说明</h3>
+        <button class="modal-close" data-close="modal-mcp-guide" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div id="mcp-guide-status" class="guide-banner"></div>
+        <h4>已提供的标准 MCP 能力</h4>
+        <div class="guide-grid">
+          <div class="guide-col">
+            <div class="subhead">6 个 Tools</div>
+            <ul id="guide-tools-list" class="guide-list"></ul>
+          </div>
+          <div class="guide-col">
+            <div class="subhead">3 个 Resources &amp; 3 个 Prompts</div>
+            <ul id="guide-res-list" class="guide-list"></ul>
+          </div>
+        </div>
+        <h4>Windows 一键总开关（自动备份原配置）</h4>
+        <pre class="code-box compact">双击运行目录中的「一键开关MCP外挂.bat」
+或命令行：
+python install_mcp.py --status      # 查看挂载状态
+python install_mcp.py --install     # 自动备份并挂载
+python install_mcp.py --uninstall   # 自动备份并卸载</pre>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：历史卦档 -->
+  <div class="modal-backdrop" id="modal-archive" hidden>
+    <div class="modal-card wide" role="dialog" aria-modal="true" aria-labelledby="modal-archive-title">
+      <div class="modal-head">
+        <h3 id="modal-archive-title">本地卦档库（最近 40 条）</h3>
+        <button class="modal-close" data-close="modal-archive" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="head-actions" style="margin-bottom:10px;">
+          <button id="btn-export-archive" class="mini-btn">导出 JSON</button>
+          <button id="btn-clear-archive" class="mini-btn">清空记录</button>
+        </div>
+        <div id="archive-list" class="archive-list"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：高清镇宅海报 (Canvas 1080×1440) -->
+  <div class="modal-backdrop" id="modal-poster" hidden>
+    <div class="modal-card wide" role="dialog" aria-modal="true" aria-labelledby="modal-poster-title">
+      <div class="modal-head">
+        <h3 id="modal-poster-title">镇宅黄历 &amp; 卦象典藏海报（1080×1440 PNG）</h3>
+        <button class="modal-close" data-close="modal-poster" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body poster-body">
+        <canvas id="poster-canvas" width="1080" height="1440"></canvas>
+        <div class="poster-actions">
+          <button id="btn-regen-poster" class="chip-btn">重绘当前海报</button>
+          <button id="btn-download-poster" class="primary-btn small">下载 PNG 海报</button>
+          <button id="btn-copy-report" class="chip-btn chip-gold">复制文字战报</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <div id="toast" class="toast" role="status" aria-live="polite" hidden></div>
+
+  <script src="/static/app.js"></script>
+</body>
+</html>

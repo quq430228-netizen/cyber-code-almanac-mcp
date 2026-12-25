@@ -1,0 +1,1111 @@
+/* 赛博赛半仙 · 太虚代码黄历 MCP 外挂 v2.0 前端主逻辑 */
+(() => {
+  "use strict";
+
+  const STORAGE_API = "cyber_code_almanac_api_v1";
+  const STORAGE_ARCHIVE = "cyber_code_almanac_archive_v1";
+  const STORAGE_MERIT = "cyber_code_almanac_merit_v1";
+
+  const state = {
+    mode: "offline",
+    soundOn: true,
+    masterId: "xuanwei",
+    focus: "通用编码",
+    status: null,
+    almanac: null,
+    hexagram: null,
+    answer: null,
+    fengshui: null,
+    auspicious: null,
+    talisman: null,
+    cpuHistory: [],
+    manualLines: [],
+    quickCfgKey: "antigravity",
+    merit: Number(localStorage.getItem(STORAGE_MERIT) || "0"),
+    audioCtx: null,
+  };
+
+  const $ = (sel) => document.querySelector(sel);
+  const $$ = (sel) => Array.from(document.querySelectorAll(sel));
+
+  function escHtml(str) {
+    return String(str ?? "")
+      .replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;")
+      .replace(/>/g, "&gt;")
+      .replace(/"/g, "&quot;");
+  }
+
+  let toastTimer = null;
+  function showToast(msg, ms = 2400) {
+    const el = $("#toast");
+    el.textContent = msg;
+    el.hidden = false;
+    clearTimeout(toastTimer);
+    toastTimer = setTimeout(() => { el.hidden = true; }, ms);
+  }
+
+  async function apiFetch(url, options = {}) {
+    const resp = await fetch(url, {
+      headers: { "Content-Type": "application/json" },
+      ...options,
+    });
+    const data = await resp.json().catch(() => ({ ok: false, error: `HTTP ${resp.status}` }));
+    if (!resp.ok || data.ok === false) {
+      throw new Error(data.error || `请求失败（HTTP ${resp.status}）`);
+    }
+    return data;
+  }
+
+  function loadApiConfig() {
+    try {
+      return JSON.parse(localStorage.getItem(STORAGE_API) || "null") || {
+        provider: "openai",
+        base_url: "https://api.deepseek.com/v1",
+        model: "deepseek-chat",
+        api_key: "",
+      };
+    } catch {
+      return { provider: "openai", base_url: "", model: "", api_key: "" };
+    }
+  }
+
+  function saveArchiveItem(type, title, summary) {
+    let list = [];
+    try { list = JSON.parse(localStorage.getItem(STORAGE_ARCHIVE) || "[]"); } catch { list = []; }
+    list.unshift({
+      time: new Date().toLocaleString("zh-CN"),
+      type,
+      title,
+      summary: String(summary || "").slice(0, 240),
+    });
+    localStorage.setItem(STORAGE_ARCHIVE, JSON.stringify(list.slice(0, 40)));
+  }
+
+  // -------------------------------------------------------------------------
+  // Web Audio 合成古风/电子音效
+  // -------------------------------------------------------------------------
+  function ensureAudio() {
+    if (!state.soundOn) return null;
+    if (!state.audioCtx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (AC) state.audioCtx = new AC();
+    }
+    if (state.audioCtx && state.audioCtx.state === "suspended") {
+      state.audioCtx.resume().catch(() => {});
+    }
+    return state.audioCtx;
+  }
+
+  function playTone(kind) {
+    const ctx = ensureAudio();
+    if (!ctx) return;
+    const now = ctx.currentTime;
+    const osc = ctx.createOscillator();
+    const gain = ctx.createGain();
+    osc.connect(gain);
+    gain.connect(ctx.destination);
+
+    if (kind === "woodfish") {
+      osc.type = "triangle";
+      osc.frequency.setValueAtTime(520, now);
+      osc.frequency.exponentialRampToValueAtTime(210, now + 0.11);
+      gain.gain.setValueAtTime(0.24, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+      osc.start(now); osc.stop(now + 0.16);
+    } else if (kind === "coin") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(1680, now);
+      osc.frequency.exponentialRampToValueAtTime(1120, now + 0.18);
+      gain.gain.setValueAtTime(0.11, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+      osc.start(now); osc.stop(now + 0.24);
+    } else if (kind === "chime") {
+      osc.type = "sine";
+      osc.frequency.setValueAtTime(660, now);
+      osc.frequency.exponentialRampToValueAtTime(880, now + 0.25);
+      gain.gain.setValueAtTime(0.12, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.48);
+      osc.start(now); osc.stop(now + 0.5);
+    } else if (kind === "seal") {
+      osc.type = "sawtooth";
+      osc.frequency.setValueAtTime(180, now);
+      osc.frequency.exponentialRampToValueAtTime(95, now + 0.16);
+      gain.gain.setValueAtTime(0.09, now);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.2);
+      osc.start(now); osc.stop(now + 0.22);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 4 位坐堂赛博半仙动态内联 SVG 立绘
+  // -------------------------------------------------------------------------
+  function masterSvg(id) {
+    if (id === "jiuwei") {
+      return `<svg viewBox="0 0 90 90">
+        <circle cx="45" cy="45" r="38" fill="none" stroke="#06B6D4" stroke-opacity="0.35" stroke-dasharray="5 3"/>
+        <path d="M22 36 L14 14 L34 26 Z" fill="#0E7490" stroke="#67E8F9" stroke-width="1.5"/>
+        <path d="M68 36 L76 14 L56 26 Z" fill="#0E7490" stroke="#67E8F9" stroke-width="1.5"/>
+        <circle cx="45" cy="46" r="22" fill="#164E63" stroke="#67E8F9" stroke-width="2"/>
+        <path d="M31 44 Q37 39 42 44 M48 44 Q53 39 59 44" fill="none" stroke="#F8FAFC" stroke-width="2.4" stroke-linecap="round"/>
+        <path d="M39 55 Q45 59 51 55" fill="none" stroke="#FDE68A" stroke-width="2" stroke-linecap="round"/>
+        <rect x="33" y="21" width="24" height="5" rx="2.5" fill="#F59E0B"/>
+        <circle cx="45" cy="70" r="5" fill="#EF4444" stroke="#FDE68A" stroke-width="1.4"/>
+      </svg>`;
+    }
+    if (id === "chanxin") {
+      return `<svg viewBox="0 0 90 90">
+        <circle cx="45" cy="45" r="37" fill="none" stroke="#22C55E" stroke-opacity="0.38" stroke-width="2"/>
+        <circle cx="45" cy="45" r="30" fill="none" stroke="#86EFAC" stroke-opacity="0.25" stroke-dasharray="3 4"/>
+        <circle cx="45" cy="46" r="22" fill="#14532D" stroke="#86EFAC" stroke-width="2"/>
+        <path d="M33 44 Q38 47 42 44 M48 44 Q52 47 57 44" fill="none" stroke="#DCFCE7" stroke-width="2.3" stroke-linecap="round"/>
+        <circle cx="45" cy="34" r="2.2" fill="#FDE68A"/>
+        <path d="M38 55 H52" stroke="#86EFAC" stroke-width="2" stroke-linecap="round"/>
+        <path d="M22 72 Q45 60 68 72" fill="none" stroke="#22C55E" stroke-width="3" stroke-linecap="round"/>
+      </svg>`;
+    }
+    if (id === "xuanmao") {
+      return `<svg viewBox="0 0 90 90">
+        <circle cx="45" cy="45" r="38" fill="none" stroke="#A855F7" stroke-opacity="0.4" stroke-dasharray="4 4"/>
+        <path d="M23 40 L20 15 L39 28 Z" fill="#1E1B4B" stroke="#C084FC" stroke-width="1.8"/>
+        <path d="M67 40 L70 15 L51 28 Z" fill="#1E1B4B" stroke="#C084FC" stroke-width="1.8"/>
+        <ellipse cx="45" cy="48" rx="24" ry="20" fill="#1E1B4B" stroke="#C084FC" stroke-width="2"/>
+        <ellipse cx="36" cy="45" rx="4.5" ry="5.5" fill="#FDE68A"/>
+        <ellipse cx="54" cy="45" rx="4.5" ry="5.5" fill="#FDE68A"/>
+        <rect x="35" y="42" width="2" height="6" rx="1" fill="#090D16"/>
+        <rect x="53" y="42" width="2" height="6" rx="1" fill="#090D16"/>
+        <path d="M41 55 Q45 58 49 55" fill="none" stroke="#E9D5FF" stroke-width="2" stroke-linecap="round"/>
+        <path d="M18 50 L28 51 M18 56 L28 54 M62 51 L72 50 M62 54 L72 56" stroke="#C084FC" stroke-width="1.4" stroke-linecap="round"/>
+      </svg>`;
+    }
+    return `<svg viewBox="0 0 90 90">
+      <circle cx="45" cy="45" r="38" fill="none" stroke="#F59E0B" stroke-opacity="0.42" stroke-dasharray="6 3"/>
+      <path d="M24 31 L45 14 L66 31 Z" fill="#78350F" stroke="#FDE68A" stroke-width="1.8"/>
+      <rect x="42" y="11" width="6" height="9" rx="2" fill="#F59E0B"/>
+      <circle cx="45" cy="46" r="20" fill="#1E293B" stroke="#FDE68A" stroke-width="2"/>
+      <path d="M32 43 Q37 40 42 43 M48 43 Q53 40 58 43" fill="none" stroke="#FDE68A" stroke-width="2.2" stroke-linecap="round"/>
+      <circle cx="37" cy="46" r="2" fill="#F8FAFC"/>
+      <circle cx="53" cy="46" r="2" fill="#F8FAFC"/>
+      <path d="M34 59 Q45 78 56 59" fill="none" stroke="#E2E8F0" stroke-width="3.2" stroke-linecap="round"/>
+      <path d="M40 59 Q45 72 50 59" fill="none" stroke="#94A3B8" stroke-width="2" stroke-linecap="round"/>
+    </svg>`;
+  }
+
+  function renderMasters() {
+    const masters = (state.status && state.status.masters) || [];
+    const tabsEl = $("#master-tabs");
+    tabsEl.innerHTML = masters.map((m) =>
+      `<button class="master-tab ${m.id === state.masterId ? "active" : ""}" data-master="${escHtml(m.id)}">${escHtml(m.name)}</button>`
+    ).join("");
+    const active = masters.find((m) => m.id === state.masterId) || masters[0];
+    if (active) {
+      $("#master-portrait").innerHTML = masterSvg(active.id);
+      $("#master-name").textContent = active.title;
+      $("#master-bubble").textContent = active.greeting;
+    }
+    tabsEl.querySelectorAll(".master-tab").forEach((btn) => {
+      btn.addEventListener("click", () => {
+        state.masterId = btn.dataset.master;
+        playTone("chime");
+        renderMasters();
+      });
+    });
+  }
+
+  // -------------------------------------------------------------------------
+  // 真实硬件天象仪 + 五行雷达 SVG
+  // -------------------------------------------------------------------------
+  function renderTelemetry(tel, gz) {
+    if (!tel) return;
+    $("#tel-source-pill").textContent = tel.telemetry_source || "stdlib";
+    $("#tel-cpu").textContent = `${tel.cpu_percent.toFixed(1)}%`;
+    $("#tel-ram").textContent = `${tel.memory_percent.toFixed(1)}%`;
+    $("#tel-disk").textContent = `${tel.disk_percent.toFixed(1)}%`;
+    $("#bar-cpu").style.width = `${Math.min(100, tel.cpu_percent)}%`;
+    $("#bar-ram").style.width = `${Math.min(100, tel.memory_percent)}%`;
+    $("#bar-disk").style.width = `${Math.min(100, tel.disk_percent)}%`;
+    $("#tel-meta").textContent = `进程 ${tel.process_count} · 开机 ${tel.uptime_hours}h · RAM ${tel.memory_used_gb}/${tel.memory_total_gb}G`;
+
+    state.cpuHistory.push(tel.cpu_percent);
+    if (state.cpuHistory.length > 28) state.cpuHistory.shift();
+    const pts = state.cpuHistory;
+    const svg = $("#cpu-sparkline");
+    if (pts.length > 1) {
+      const step = 260 / Math.max(1, pts.length - 1);
+      const d = pts.map((v, i) => `${(i * step).toFixed(1)},${(40 - (v / 100) * 34).toFixed(1)}`).join(" ");
+      svg.innerHTML = `
+        <polyline points="0,40 ${d} 260,40" fill="rgba(245,158,11,0.16)" stroke="none"/>
+        <polyline points="${d}" fill="none" stroke="#F59E0B" stroke-width="2" stroke-linejoin="round"/>
+      `;
+    } else {
+      svg.innerHTML = `<line x1="0" y1="22" x2="260" y2="22" stroke="rgba(245,158,11,0.45)" stroke-dasharray="4 4"/>`;
+    }
+
+    if (gz) {
+      $("#hdr-ganzhi").textContent = `${gz.full_bazi} · ${gz.shichen_name}（${gz.shichen_alias}）`;
+      renderWuXingRadar(gz.silicon_wuxing);
+    }
+  }
+
+  function renderWuXingRadar(wx) {
+    if (!wx) return;
+    const keys = ["金", "木", "水", "火", "土"];
+    const colors = { "金": "#FDE68A", "木": "#86EFAC", "水": "#67E8F9", "火": "#FCA5A5", "土": "#F59E0B" };
+    const cx = 110, cy = 92, R = 62;
+    const ang = (i) => (-Math.PI / 2) + (i * 2 * Math.PI / 5);
+    const pt = (i, r) => [cx + Math.cos(ang(i)) * r, cy + Math.sin(ang(i)) * r];
+
+    let grid = "";
+    [0.33, 0.66, 1.0].forEach((f) => {
+      const poly = keys.map((_, i) => pt(i, R * f).map((n) => n.toFixed(1)).join(",")).join(" ");
+      grid += `<polygon points="${poly}" fill="none" stroke="rgba(148,163,184,0.22)" stroke-width="1"/>`;
+    });
+    const axes = keys.map((_, i) => {
+      const [x, y] = pt(i, R);
+      return `<line x1="${cx}" y1="${cy}" x2="${x.toFixed(1)}" y2="${y.toFixed(1)}" stroke="rgba(148,163,184,0.2)"/>`;
+    }).join("");
+    const dataPts = keys.map((k, i) => pt(i, R * ((wx.scores[k] || 30) / 100)).map((n) => n.toFixed(1)).join(",")).join(" ");
+    const labels = keys.map((k, i) => {
+      const [lx, ly] = pt(i, R + 22);
+      return `<text x="${lx.toFixed(1)}" y="${(ly + 4).toFixed(1)}" text-anchor="middle" fill="${colors[k]}" font-size="11.5" font-weight="700">${k} ${wx.scores[k]}</text>`;
+    }).join("");
+
+    $("#wuxing-radar").innerHTML = `
+      ${grid}${axes}
+      <polygon points="${dataPts}" fill="rgba(245,158,11,0.25)" stroke="#F59E0B" stroke-width="2"/>
+      ${labels}
+    `;
+    $("#wuxing-summary").innerHTML = `最旺 <strong>${escHtml(wx.dominant)}</strong> · 偏弱 <strong>${escHtml(wx.lacking)}</strong>：${escHtml(wx.advice)}`;
+  }
+
+  // -------------------------------------------------------------------------
+  // 电子木鱼
+  // -------------------------------------------------------------------------
+  function updateMeritUI() {
+    $("#merit-count").textContent = String(state.merit);
+    let rank = "见习码农";
+    if (state.merit >= 100) rank = "零Bug真君";
+    else if (state.merit >= 50) rank = "太虚架构师";
+    else if (state.merit >= 20) rank = "筑基极客";
+    else if (state.merit >= 6) rank = "练气除虫师";
+    $("#merit-rank").textContent = rank;
+  }
+
+  function knockFish() {
+    state.merit += 1;
+    localStorage.setItem(STORAGE_MERIT, String(state.merit));
+    updateMeritUI();
+    playTone("woodfish");
+    const btn = $("#btn-knock-fish");
+    btn.classList.remove("knock");
+    void btn.offsetWidth;
+    btn.classList.add("knock");
+
+    const texts = ["功德 +1", "Bug -1", "显存 +1%", "编译必过", "怨气消散"];
+    const span = document.createElement("span");
+    span.className = "float-pop";
+    span.textContent = texts[state.merit % texts.length];
+    $("#fish-float-layer").appendChild(span);
+    setTimeout(() => span.remove(), 950);
+  }
+
+  // -------------------------------------------------------------------------
+  // Tab 1: 今日黄历
+  // -------------------------------------------------------------------------
+  async function loadAlmanac(focusOverride) {
+    if (focusOverride) state.focus = focusOverride;
+    try {
+      const data = await apiFetch("/api/almanac", {
+        method: "POST",
+        body: JSON.stringify({ focus: state.focus, master_id: state.masterId }),
+      });
+      state.almanac = data;
+      renderTelemetry(data.telemetry, data.ganzhi);
+
+      $("#alm-badge").textContent = data.fortune_badge;
+      $("#alm-score").textContent = `${data.fortune_score}分`;
+      $("#alm-level").textContent = data.fortune_level;
+      $("#alm-sky-title").textContent = data.telemetry.sky_phenomenon.title;
+      $("#alm-sky-summary").textContent = data.telemetry.sky_phenomenon.summary;
+      $("#alm-sky-tags").innerHTML = (data.telemetry.sky_phenomenon.tags || [])
+        .map((t) => `<span class="sky-mini">${escHtml(t)}</span>`).join("");
+
+      const renderItems = (items) => items.map((it) => `
+        <li>
+          <div class="yiji-item-head"><span>${escHtml(it.title)}</span><span class="yiji-src">${escHtml(it.source)}</span></div>
+          <div class="yiji-item-reason">${escHtml(it.reason)}</div>
+        </li>
+      `).join("");
+      $("#alm-yi-list").innerHTML = renderItems(data.yi_list);
+      $("#alm-ji-list").innerHTML = renderItems(data.ji_list);
+
+      const cells = [
+        ["今日值神", data.guardian_spirit],
+        ["幸运技术", data.lucky_stack],
+        ["吉利端口", `:${data.auspicious_port}`],
+        ["续命饮品", data.lucky_drink],
+        ["快捷键", data.lucky_shortcut],
+        ["吉位方位", data.seat_direction],
+      ];
+      $("#alm-lucky-grid").innerHTML = cells.map(([k, v]) => `<div class="lucky-cell"><span>${escHtml(k)}</span><strong>${escHtml(v)}</strong></div>`).join("");
+      $("#alm-verse").textContent = `“${data.daily_verse}”`;
+
+      $$(".focus-chip").forEach((b) => b.classList.toggle("active", b.dataset.focus === state.focus));
+    } catch (err) {
+      showToast(`黄历推演失败：${err.message}`, 3500);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Tab 2: 六爻摇卦（支持手摇 6 爻 + 一键成卦）
+  // -------------------------------------------------------------------------
+  function animateCoins(vals) {
+    const labels = ["乾", "坤", "元"];
+    $$("#coins-row .coin").forEach((coin, i) => {
+      coin.classList.remove("toss-anim");
+      void coin.offsetWidth;
+      coin.classList.add("toss-anim");
+      const isBack = vals[i] === 3;
+      coin.classList.toggle("tail", isBack);
+      coin.innerHTML = `<span>${isBack ? "背" : labels[i]}</span>`;
+    });
+  }
+
+  async function tossOneLine() {
+    if (state.manualLines.length >= 6) state.manualLines = [];
+    const coins = [0, 1, 2].map(() => (Math.random() < 0.5 ? 2 : 3));
+    const sum = coins.reduce((a, b) => a + b, 0);
+    state.manualLines.push(sum);
+    animateCoins(coins);
+    playTone("coin");
+    const posNames = ["初爻", "二爻", "三爻", "四爻", "五爻", "上爻"];
+    const lblMap = { 6: "老阴(动×)", 7: "少阳", 8: "少阴", 9: "老阳(动○)" };
+    $("#toss-step").textContent = `${state.manualLines.length}/6`;
+    $("#coin-status").textContent = `已摇出第 ${state.manualLines.length} 爻【${posNames[state.manualLines.length - 1]}】：${lblMap[sum]}（三币之和 ${sum}）`;
+    renderPartialLines();
+    if (state.manualLines.length === 6) {
+      await runDivine(state.manualLines.slice());
+    }
+  }
+
+  function renderPartialLines() {
+    const posNames = ["初爻", "二爻", "三爻", "四爻", "五爻", "上爻"];
+    const rows = [];
+    for (let i = 5; i >= 0; i--) {
+      const v = state.manualLines[i];
+      if (!v) {
+        rows.push(`<div class="hex-line-row"><span class="hex-pos">${posNames[i]}</span><div class="hex-bar-wrap"><span style="color:#475569;font-size:11px;">待摇…</span></div><span class="hex-mv-mark"></span></div>`);
+      } else {
+        const isYang = v === 7 || v === 9;
+        const isMv = v === 6 || v === 9;
+        const bars = isYang ? `<div class="hex-bar"></div>` : `<div class="hex-bar yin"></div><div class="hex-bar yin"></div>`;
+        rows.push(`<div class="hex-line-row"><span class="hex-pos">${posNames[i]}</span><div class="hex-bar-wrap ${isMv ? "moving" : ""}">${bars}</div><span class="hex-mv-mark">${v === 9 ? "○" : v === 6 ? "×" : ""}</span></div>`);
+      }
+    }
+    $("#hex-lines-visual").innerHTML = rows.join("");
+  }
+
+  async function runDivine(manualLines = null) {
+    const question = $("#hex-question").value.trim() || "今日编码与上线是否顺遂？";
+    if (!manualLines) {
+      animateCoins([2, 3, 2].map(() => (Math.random() < 0.5 ? 2 : 3)));
+      playTone("coin");
+    }
+    try {
+      const data = await apiFetch("/api/divine", {
+        method: "POST",
+        body: JSON.stringify({ question, manual_lines: manualLines, master_id: state.masterId }),
+      });
+      state.hexagram = data;
+      state.manualLines = data.lines.map((l) => l.value);
+      $("#toss-step").textContent = "6/6";
+      $("#coin-status").textContent = `成卦完毕：本卦【${data.primary.name}】${data.transformed ? ` → 变卦【${data.transformed.name}】` : "（静卦）"}`;
+      renderPartialLines();
+
+      const p = data.primary;
+      const t = data.transformed;
+      $("#hex-detail-card").innerHTML = `
+        <div class="hex-title-line">
+          <span class="hex-unicode">${escHtml(p.unicode_hexagram)}</span>
+          <span class="hex-name">第${p.number}卦 · ${escHtml(p.name)}</span>
+          <span class="hex-grade-pill">${escHtml(p.grade)}</span>
+        </div>
+        <p class="hex-p"><strong>传统要义：</strong>${escHtml(p.classic_judgment)}</p>
+        <p class="hex-p"><strong>赛博卦辞：</strong>${escHtml(p.cyber_interpretation)}</p>
+        <p class="hex-p"><strong>行动指南：</strong>${escHtml(p.action_guide)}</p>
+        ${t ? `<p class="hex-p" style="color:#67E8F9"><strong>变卦 → 第${t.number}卦「${escHtml(t.name)}」：</strong>${escHtml(t.cyber_interpretation)}</p>` : ""}
+        <p class="hex-p" style="color:#FDE68A"><strong>总断：</strong>${escHtml(data.synthesis)}</p>
+      `;
+      $("#btn-interpret-hex").disabled = false;
+      $("#btn-copy-hex").disabled = false;
+      $("#master-bubble").textContent = `已起出「${p.name}」（${p.grade}），动爻：${data.moving_positions.join("、") || "无"}。`;
+      saveArchiveItem("六爻摇卦", `第${p.number}卦 ${p.name}（${p.grade}）`, `问：${question} | ${p.cyber_interpretation}`);
+    } catch (err) {
+      showToast(`摇卦失败：${err.message}`, 3200);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Tab 3: 答案之书
+  // -------------------------------------------------------------------------
+  async function drawAnswerBook() {
+    try {
+      const data = await apiFetch("/api/answer_book", {
+        method: "POST",
+        body: JSON.stringify({
+          question: $("#ans-question").value.trim(),
+          category: $("#ans-chapter").value,
+          master_id: state.masterId,
+        }),
+      });
+      state.answer = data;
+      const e = data.entry;
+      const card = $("#grimoire-card");
+      card.classList.remove("reveal");
+      void card.offsetWidth;
+      card.classList.add("reveal");
+      playTone("chime");
+
+      $("#ans-page-no").textContent = `${e.page_no} · 共 ${data.total_entries} 签`;
+      $("#ans-chapter-tag").textContent = e.chapter;
+      $("#ans-quote").textContent = `「${e.answer_cn}」`;
+      $("#ans-en").textContent = e.answer_en;
+      $("#ans-sub").textContent = `半仙批注：${e.subtext}`;
+      $("#ans-res-bar").style.width = `${data.resonance_percent}%`;
+      $("#ans-res-pct").textContent = `${data.resonance_percent}%`;
+      saveArchiveItem("答案之书", `${e.page_no} ${e.chapter}`, `${e.answer_cn}（所惑：${data.question}）`);
+    } catch (err) {
+      showToast(`翻书失败：${err.message}`, 3200);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Tab 4: Git 风水 & 十二时辰择吉 / 测名
+  // -------------------------------------------------------------------------
+  async function scanFengShui() {
+    const repoPath = $("#fs-path").value.trim() || ".";
+    try {
+      const data = await apiFetch("/api/git_fengshui", {
+        method: "POST",
+        body: JSON.stringify({ repo_path: repoPath, master_id: state.masterId }),
+      });
+      state.fengshui = data;
+      const cls = data.fengshui_score >= 72 ? "" : data.fengshui_score >= 48 ? "warn" : "bad";
+      const infoHtml = data.is_git_repo
+        ? `分支 <code>${escHtml(data.branch)}</code> · 修改 ${data.working_tree.modified} · 未跟踪 ${data.working_tree.untracked} · 深夜提交 ${data.commit_stats.late_night_ratio}%`
+        : `非 Git 目录（真实顶层扫描）· 文件 ${data.dir_stats.files} · 子目录 ${data.dir_stats.dirs}`;
+      $("#fs-result").innerHTML = `
+        <div class="fs-score-row">
+          <div class="fs-dial ${cls}">${data.fengshui_score}</div>
+          <div>
+            <div><strong style="color:var(--gold-bright)">${escHtml(data.aura_title)}</strong> · 怨气值 ${data.resentment_level}/100</div>
+            <div style="font-size:11px;color:var(--text-muted)">${infoHtml}</div>
+          </div>
+        </div>
+        <ul class="fs-list">${data.findings.map((f) => `<li>${escHtml(f)}</li>`).join("")}</ul>
+        <ul class="fs-list" style="color:#86EFAC">${data.advice.map((a) => `<li>建议：${escHtml(a)}</li>`).join("")}</ul>
+      `;
+    } catch (err) {
+      $("#fs-result").innerHTML = `<div style="color:#FCA5A5">堪舆失败：${escHtml(err.message)}</div>`;
+    }
+  }
+
+  async function calcAuspicious() {
+    const action = $("#aus-action").value || "上线发版";
+    const identifier = $("#aus-identifier").value.trim();
+    try {
+      const data = await apiFetch("/api/auspicious", {
+        method: "POST",
+        body: JSON.stringify({ action, identifier }),
+      });
+      state.auspicious = data;
+      $("#aus-timeline").innerHTML = data.timeline.map((it) => {
+        const cls = it.level === "吉" ? "good" : it.level === "凶" ? "bad" : "";
+        return `<div class="tl-cell ${cls} ${it.is_current ? "now" : ""}" title="${escHtml(it.range)}">
+          <div>${escHtml(it.shichen)}</div>
+          <div class="tl-score">${it.score}</div>
+          <div style="font-size:10px;color:var(--text-muted)">${escHtml(it.level)}</div>
+        </div>`;
+      }).join("");
+      if (data.naming) {
+        const n = data.naming;
+        $("#aus-naming").innerHTML = `
+          <div><strong style="color:var(--gold-bright)">「${escHtml(n.identifier)}」· ${escHtml(n.grade)}（${n.score}分）</strong> · 风格 <code>${escHtml(n.style)}</code> · 五格数理 <code>${n.ascii_numerology}</code></div>
+          <div style="margin-top:3px">${n.issues.map((i) => escHtml(i)).join("；")}</div>
+          <div style="margin-top:3px;color:#67E8F9">推荐命名：${n.suggestions.map((s) => `<code>${escHtml(s)}</code>`).join(" / ")}</div>
+        `;
+      } else {
+        $("#aus-naming").innerHTML = "";
+      }
+    } catch (err) {
+      showToast(`择吉失败：${err.message}`, 3200);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Tab 5: 镇宅电子灵符
+  // -------------------------------------------------------------------------
+  function renderTalismanSvg(data) {
+    const palettes = {
+      cinnabar: { bg1: "#7F1D1D", bg2: "#450A0A", ink: "#FDE68A", accent: "#EF4444" },
+      gold: { bg1: "#78350F", bg2: "#3B1806", ink: "#FEF08A", accent: "#F59E0B" },
+      cyan: { bg1: "#164E63", bg2: "#082F49", ink: "#CFFAFE", accent: "#06B6D4" },
+    };
+    const p = palettes[data.palette] || palettes.cinnabar;
+    const chars = data.title.split("");
+    const verticalTitle = chars.map((ch, i) =>
+      `<text x="112" y="${120 + i * 28}" text-anchor="middle" fill="${p.ink}" font-family="STKaiti,KaiTi,serif" font-size="24" font-weight="800">${escHtml(ch)}</text>`
+    ).join("");
+    return `<svg viewBox="0 0 224 356" width="224" height="356" style="border-radius:14px;box-shadow:0 12px 30px rgba(0,0,0,0.55)">
+      <defs>
+        <linearGradient id="talBg" x1="0" y1="0" x2="0" y2="1">
+          <stop offset="0%" stop-color="${p.bg1}"/>
+          <stop offset="100%" stop-color="${p.bg2}"/>
+        </linearGradient>
+      </defs>
+      <rect width="224" height="356" rx="14" fill="url(#talBg)" stroke="${p.ink}" stroke-width="3"/>
+      <rect x="11" y="11" width="202" height="334" rx="8" fill="none" stroke="${p.ink}" stroke-width="1.2" stroke-dasharray="5 3"/>
+      <text x="112" y="42" text-anchor="middle" fill="${p.ink}" font-family="STKaiti,KaiTi,serif" font-size="14" letter-spacing="4">太虚赛博敕令</text>
+      <path d="M56 56 H168 M72 64 L112 80 L152 64" fill="none" stroke="${p.ink}" stroke-width="2" stroke-linecap="round"/>
+      <circle cx="112" cy="70" r="14" fill="none" stroke="${p.ink}" stroke-width="1.5"/>
+      <text x="112" y="75" text-anchor="middle" fill="${p.ink}" font-family="STKaiti,KaiTi,serif" font-size="13">☯</text>
+      ${verticalTitle}
+      <text x="38" y="150" fill="${p.ink}" opacity="0.55" font-family="monospace" font-size="11" writing-mode="tb">01001101·10110010</text>
+      <text x="186" y="150" fill="${p.ink}" opacity="0.55" font-family="monospace" font-size="11" writing-mode="tb">ZERO·BUG·GUARDIAN</text>
+      <rect x="64" y="294" width="96" height="24" rx="4" fill="rgba(239,68,68,0.28)" stroke="${p.ink}" stroke-width="1.3"/>
+      <text x="112" y="311" text-anchor="middle" fill="${p.ink}" font-family="STKaiti,KaiTi,serif" font-size="11.5">${escHtml(data.seal.slice(0, 6))}</text>
+      <text x="112" y="335" text-anchor="middle" fill="${p.ink}" opacity="0.82" font-family="monospace" font-size="9.5">${escHtml(data.keeper)} · ${escHtml(data.serial)}</text>
+    </svg>`;
+  }
+
+  async function drawTalisman(silent = false) {
+    try {
+      const data = await apiFetch("/api/talisman", {
+        method: "POST",
+        body: JSON.stringify({
+          wish: $("#tal-wish").value || "镇压Bug",
+          keeper: $("#tal-keeper").value.trim() || "赛博道友",
+          comment_style: $("#tal-style").value || "python",
+        }),
+      });
+      state.talisman = data;
+      $("#talisman-svg-wrap").innerHTML = renderTalismanSvg(data);
+      $("#talisman-ascii").textContent = data.ascii_comment;
+      if (!silent) playTone("seal");
+    } catch (err) {
+      showToast(`请符失败：${err.message}`, 3200);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 三模深度批命/解卦
+  // -------------------------------------------------------------------------
+  async function runInterpret(topicType, outputSel, contextData, question) {
+    const out = $(outputSel);
+    out.hidden = false;
+    out.innerHTML = `<div class="interpret-head"><span>正在恭请半仙推演（模式：${escHtml(state.mode)}）…</span></div>`;
+    try {
+      const res = await apiFetch("/api/interpret", {
+        method: "POST",
+        body: JSON.stringify({
+          mode: state.mode,
+          master_id: state.masterId,
+          topic_type: topicType,
+          question,
+          context_data: contextData,
+          api_config: state.mode === "api" ? loadApiConfig() : undefined,
+        }),
+      });
+      out.innerHTML = `
+        <div class="interpret-head">
+          <span>${escHtml(res.master_name)}</span>
+          <span class="truth-badge ${res.is_real_ai ? "real" : "offline"}">${escHtml(res.label)}</span>
+        </div>
+        <div>${escHtml(res.text)}</div>
+      `;
+      playTone("chime");
+    } catch (err) {
+      out.innerHTML = `<div class="interpret-head" style="color:#FCA5A5"><span>推演未能完成（绝不冒充真 AI）</span></div><div style="color:#FCA5A5">${escHtml(err.message)}</div>`;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 右栏 MCP 实时演练沙盒
+  // -------------------------------------------------------------------------
+  const DEFAULT_TOOL_ARGS = {
+    cyber_almanac_today: { focus: "通用编码" },
+    cyber_divine_hexagram: { question: "今晚推完代码上传 GitHub 顺不顺？" },
+    cyber_book_of_answers: { question: "要不要休息十分钟？", category: "all" },
+    cyber_git_fengshui: { repo_path: "." },
+    cyber_auspicious_moment: { action: "上线发版", identifier: "tmpDataFinal2" },
+    cyber_talisman_draw: { wish: "镇压Bug", keeper: "赛博道友", comment_style: "python" },
+  };
+
+  function populateMcpLab() {
+    const sel = $("#mcp-method-select");
+    const tools = (state.status && state.status.mcp_tools) || [];
+    const options = [
+      { value: "tools/list", label: "tools/list（列出全部 6 个工具）" },
+      { value: "resources/list", label: "resources/list（列出 3 个资源）" },
+      { value: "prompts/list", label: "prompts/list（列出 3 个提示模板）" },
+      { value: "resources/read|almanac://telemetry/live", label: "resources/read → 实时硬件天象" },
+      ...tools.map((t) => ({ value: `tool|${t.name}`, label: `tools/call → ${t.name}` })),
+    ];
+    sel.innerHTML = options.map((o) => `<option value="${escHtml(o.value)}">${escHtml(o.label)}</option>`).join("");
+    sel.addEventListener("change", syncLabArgsTemplate);
+    syncLabArgsTemplate();
+  }
+
+  function syncLabArgsTemplate() {
+    const v = $("#mcp-method-select").value;
+    if (v.startsWith("tool|")) {
+      const name = v.slice(5);
+      const args = { ...(DEFAULT_TOOL_ARGS[name] || {}) };
+      if (name === "cyber_git_fengshui" && state.status && state.status.default_repo_path) {
+        args.repo_path = state.status.default_repo_path;
+      }
+      $("#mcp-args-input").value = JSON.stringify(args, null, 2);
+    } else if (v.startsWith("resources/read|")) {
+      $("#mcp-args-input").value = JSON.stringify({ uri: v.split("|")[1] }, null, 2);
+    } else {
+      $("#mcp-args-input").value = "{}";
+    }
+  }
+
+  async function runMcpLab() {
+    const v = $("#mcp-method-select").value;
+    let parsedArgs = {};
+    try {
+      parsedArgs = JSON.parse($("#mcp-args-input").value || "{}");
+    } catch (err) {
+      showToast(`JSON 参数格式错误：${err.message}`, 3200);
+      return;
+    }
+    let method = v;
+    let params = parsedArgs;
+    if (v.startsWith("tool|")) {
+      method = "tools/call";
+      params = { name: v.slice(5), arguments: parsedArgs };
+    } else if (v.startsWith("resources/read|")) {
+      method = "resources/read";
+      params = parsedArgs.uri ? parsedArgs : { uri: v.split("|")[1] };
+    }
+
+    try {
+      const res = await apiFetch("/api/mcp_playground", {
+        method: "POST",
+        body: JSON.stringify({ method, params }),
+      });
+      $("#mcp-elapsed").textContent = `${res.elapsed_ms} ms`;
+      $("#mcp-req-out").textContent = JSON.stringify(res.request_rpc, null, 2);
+      $("#mcp-resp-out").textContent = JSON.stringify(res.response_rpc, null, 2);
+      playTone("chime");
+    } catch (err) {
+      showToast(`MCP 调用失败：${err.message}`, 3200);
+    }
+  }
+
+  function renderQuickCfg() {
+    const cfgs = (state.status && state.status.client_configs) || {};
+    $("#quick-cfg-code").textContent = cfgs[state.quickCfgKey] || "{}";
+    $$("#quick-cfg-tabs .cfg-tab").forEach((b) => b.classList.toggle("active", b.dataset.cfg === state.quickCfgKey));
+  }
+
+  // -------------------------------------------------------------------------
+  // Canvas 1080x1440 高清镇宅海报生成
+  // -------------------------------------------------------------------------
+  function drawPoster() {
+    const canvas = $("#poster-canvas");
+    const ctx = canvas.getContext("2d");
+    const W = 1080, H = 1440;
+    const alm = state.almanac;
+    const hex = state.hexagram;
+
+    const grad = ctx.createLinearGradient(0, 0, 0, H);
+    grad.addColorStop(0, "#0A1020");
+    grad.addColorStop(0.5, "#111A2E");
+    grad.addColorStop(1, "#070B14");
+    ctx.fillStyle = grad;
+    ctx.fillRect(0, 0, W, H);
+
+    // 双金框
+    ctx.strokeStyle = "#F59E0B";
+    ctx.lineWidth = 6;
+    ctx.strokeRect(38, 38, W - 76, H - 76);
+    ctx.strokeStyle = "rgba(253,230,138,0.45)";
+    ctx.lineWidth = 2;
+    ctx.strokeRect(56, 56, W - 112, H - 112);
+
+    ctx.fillStyle = "#FDE68A";
+    ctx.textAlign = "center";
+    ctx.font = "bold 52px STKaiti, KaiTi, serif";
+    ctx.fillText("赛博赛半仙 · 太虚代码黄历", W / 2, 148);
+
+    const gzText = alm ? `${alm.date} · ${alm.ganzhi.full_bazi} · ${alm.ganzhi.shichen_name}` : new Date().toLocaleDateString("zh-CN");
+    ctx.fillStyle = "#67E8F9";
+    ctx.font = "28px monospace";
+    ctx.fillText(gzText, W / 2, 206);
+
+    if (alm) {
+      // 吉凶印
+      ctx.fillStyle = "rgba(245,158,11,0.16)";
+      ctx.strokeStyle = "#F59E0B";
+      ctx.lineWidth = 4;
+      ctx.beginPath();
+      ctx.roundRect(W / 2 - 125, 250, 250, 140, 20);
+      ctx.fill(); ctx.stroke();
+
+      ctx.fillStyle = "#FDE68A";
+      ctx.font = "bold 66px STKaiti, KaiTi, serif";
+      ctx.fillText(alm.fortune_badge, W / 2, 330);
+      ctx.font = "26px monospace";
+      ctx.fillStyle = "#F59E0B";
+      ctx.fillText(`运势 ${alm.fortune_score} / 100`, W / 2, 372);
+
+      // 宜忌
+      ctx.textAlign = "left";
+      ctx.fillStyle = "#86EFAC";
+      ctx.font = "bold 34px sans-serif";
+      ctx.fillText("宜 · TODAY DO", 104, 468);
+      ctx.fillStyle = "#F8FAFC";
+      ctx.font = "28px sans-serif";
+      alm.yi_list.slice(0, 4).forEach((it, i) => {
+        ctx.fillText(`• ${it.title}`, 104, 520 + i * 50);
+      });
+
+      ctx.fillStyle = "#FCA5A5";
+      ctx.font = "bold 34px sans-serif";
+      ctx.fillText("忌 · AVOID", 576, 468);
+      ctx.fillStyle = "#F8FAFC";
+      ctx.font = "28px sans-serif";
+      alm.ji_list.slice(0, 4).forEach((it, i) => {
+        ctx.fillText(`• ${it.title}`, 576, 520 + i * 50);
+      });
+
+      // 天象数据栏
+      ctx.fillStyle = "rgba(15,23,42,0.88)";
+      ctx.strokeStyle = "rgba(6,182,212,0.5)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(92, 748, W - 184, 152, 16);
+      ctx.fill(); ctx.stroke();
+
+      const t = alm.telemetry;
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#67E8F9";
+      ctx.font = "bold 28px sans-serif";
+      ctx.fillText(`实时硬件天象：${t.sky_phenomenon.title}`, W / 2, 804);
+      ctx.fillStyle = "#CBD5E1";
+      ctx.font = "26px monospace";
+      ctx.fillText(`CPU ${t.cpu_percent}%  |  RAM ${t.memory_percent}%  |  DISK ${t.disk_percent}%`, W / 2, 858);
+
+      // 诗句
+      ctx.fillStyle = "#FDE68A";
+      ctx.font = "italic 34px STKaiti, KaiTi, serif";
+      ctx.fillText(`“${alm.daily_verse}”`, W / 2, 980);
+    }
+
+    if (hex) {
+      ctx.fillStyle = "rgba(245,158,11,0.12)";
+      ctx.strokeStyle = "rgba(245,158,11,0.55)";
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.roundRect(92, 1030, W - 184, 210, 16);
+      ctx.fill(); ctx.stroke();
+
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#FDE68A";
+      ctx.font = "bold 36px STKaiti, KaiTi, serif";
+      ctx.fillText(`${hex.primary.unicode_hexagram} 第${hex.primary.number}卦 · ${hex.primary.name}（${hex.primary.grade}）`, W / 2, 1094);
+      ctx.fillStyle = "#E2E8F0";
+      ctx.font = "24px sans-serif";
+      const text = hex.primary.cyber_interpretation;
+      ctx.fillText(text.slice(0, 30), W / 2, 1148);
+      if (text.length > 30) ctx.fillText(text.slice(30, 62), W / 2, 1188);
+    } else {
+      ctx.fillStyle = "rgba(239,68,68,0.14)";
+      ctx.strokeStyle = "#EF4444";
+      ctx.lineWidth = 2.5;
+      ctx.beginPath();
+      ctx.roundRect(300, 1068, 480, 128, 16);
+      ctx.fill(); ctx.stroke();
+      ctx.textAlign = "center";
+      ctx.fillStyle = "#FDE68A";
+      ctx.font = "bold 44px STKaiti, KaiTi, serif";
+      ctx.fillText("急急如律令 · BUG 退散", W / 2, 1146);
+    }
+
+    ctx.textAlign = "center";
+    ctx.fillStyle = "#94A3B8";
+    ctx.font = "22px monospace";
+    ctx.fillText("Powered by Cyber Code Almanac MCP v2.0 · Zero-Dep Local Server", W / 2, 1344);
+  }
+
+  function copyText(txt, msg = "已复制到剪贴板") {
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(txt).then(() => showToast(msg)).catch(() => fallbackCopy(txt, msg));
+    } else {
+      fallbackCopy(txt, msg);
+    }
+  }
+  function fallbackCopy(txt, msg) {
+    const ta = document.createElement("textarea");
+    ta.value = txt;
+    document.body.appendChild(ta);
+    ta.select();
+    document.execCommand("copy");
+    ta.remove();
+    showToast(msg);
+  }
+
+  function updateModeUI() {
+    $$(".mode-btn").forEach((b) => b.classList.toggle("active", b.dataset.mode === state.mode));
+    const badge = $("#mode-truth-badge");
+    if (state.mode === "offline") {
+      badge.className = "truth-badge offline";
+      badge.textContent = "本地天机（非真 AI）";
+    } else if (state.mode === "bridge") {
+      badge.className = "truth-badge real";
+      badge.textContent = "Edge 免Key（真 AI）";
+    } else {
+      badge.className = "truth-badge real";
+      badge.textContent = "API 极速（真 AI）";
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // 初始化事件与首次加载
+  // -------------------------------------------------------------------------
+  function bindEvents() {
+    $$(".mode-btn").forEach((b) => b.addEventListener("click", () => {
+      state.mode = b.dataset.mode;
+      updateModeUI();
+      showToast(`已切换解读模式：${b.textContent.trim()}`);
+    }));
+
+    $("#btn-sound").addEventListener("click", () => {
+      state.soundOn = !state.soundOn;
+      $("#btn-sound").classList.toggle("muted", !state.soundOn);
+      $("#btn-sound").setAttribute("aria-pressed", String(state.soundOn));
+      showToast(state.soundOn ? "音效已开启" : "音效已静音");
+    });
+
+    $("#btn-refresh-tel").addEventListener("click", () => loadAlmanac());
+    $("#btn-knock-fish").addEventListener("click", knockFish);
+    $("#btn-knock-fish").addEventListener("keydown", (e) => {
+      if (e.code === "Space" || e.code === "Enter") { e.preventDefault(); knockFish(); }
+    });
+
+    $$(".altar-tab").forEach((tab) => tab.addEventListener("click", () => {
+      const target = tab.dataset.tab;
+      $$(".altar-tab").forEach((t) => {
+        const active = t.dataset.tab === target;
+        t.classList.toggle("active", active);
+        t.setAttribute("aria-selected", String(active));
+      });
+      $$(".tab-pane").forEach((p) => p.classList.toggle("active", p.id === `pane-${target}`));
+    }));
+
+    $("#btn-interpret-almanac").addEventListener("click", () => {
+      if (state.almanac) runInterpret("almanac", "#interpret-output-almanac", state.almanac, `今日黄历（${state.focus}）`);
+    });
+    $("#btn-toss-one").addEventListener("click", tossOneLine);
+    $("#btn-divine-all").addEventListener("click", () => runDivine(null));
+    $("#btn-reset-coins").addEventListener("click", () => {
+      state.manualLines = [];
+      $("#toss-step").textContent = "0/6";
+      $("#coin-status").textContent = "已重置，可逐爻手摇或一键六爻成卦。";
+      renderPartialLines();
+    });
+    $("#btn-interpret-hex").addEventListener("click", () => {
+      if (state.hexagram) runInterpret("hexagram", "#interpret-output-hexagram", state.hexagram, state.hexagram.question);
+    });
+    $("#btn-copy-hex").addEventListener("click", () => {
+      if (state.hexagram) copyText(state.hexagram.markdown, "已复制卦辞 Markdown");
+    });
+
+    $("#btn-draw-answer").addEventListener("click", drawAnswerBook);
+    $("#btn-scan-fs").addEventListener("click", scanFengShui);
+    $("#btn-calc-aus").addEventListener("click", calcAuspicious);
+    $("#btn-draw-talisman").addEventListener("click", () => drawTalisman(false));
+    $("#btn-copy-talisman").addEventListener("click", () => {
+      if (state.talisman) copyText(state.talisman.ascii_comment, "已复制镇宅灵符注释，快贴到代码里！");
+    });
+
+    $("#btn-run-mcp").addEventListener("click", runMcpLab);
+    $("#btn-copy-mcp-resp").addEventListener("click", () => copyText($("#mcp-resp-out").textContent, "已复制 MCP 响应 JSON"));
+
+    $$("#quick-cfg-tabs .cfg-tab").forEach((b) => b.addEventListener("click", () => {
+      state.quickCfgKey = b.dataset.cfg;
+      renderQuickCfg();
+    }));
+    $("#btn-copy-cfg-quick").addEventListener("click", () => copyText($("#quick-cfg-code").textContent, "已复制 MCP 配置 JSON"));
+
+    // 弹窗开关
+    const openModal = (id) => { $(`#${id}`).hidden = false; };
+    const closeModal = (id) => { $(`#${id}`).hidden = true; };
+    $$("[data-close]").forEach((b) => b.addEventListener("click", () => closeModal(b.dataset.close)));
+    $$(".modal-backdrop").forEach((bd) => bd.addEventListener("click", (e) => {
+      if (e.target === bd) bd.hidden = true;
+    }));
+
+    $("#btn-open-api").addEventListener("click", () => {
+      const cfg = loadApiConfig();
+      $("#api-provider").value = cfg.provider || "openai";
+      $("#api-base-url").value = cfg.base_url || "";
+      $("#api-model").value = cfg.model || "";
+      $("#api-key").value = cfg.api_key || "";
+      openModal("modal-api");
+    });
+    $$("[data-preset]").forEach((b) => b.addEventListener("click", () => {
+      const p = b.dataset.preset;
+      if (p === "deepseek") {
+        $("#api-provider").value = "openai";
+        $("#api-base-url").value = "https://api.deepseek.com/v1";
+        $("#api-model").value = "deepseek-chat";
+      } else if (p === "siliconflow") {
+        $("#api-provider").value = "openai";
+        $("#api-base-url").value = "https://api.siliconflow.cn/v1";
+        $("#api-model").value = "Qwen/Qwen2.5-7B-Instruct";
+      } else if (p === "gemini") {
+        $("#api-provider").value = "gemini";
+        $("#api-base-url").value = "";
+        $("#api-model").value = "gemini-2.5-flash";
+      }
+    }));
+    $("#btn-save-api").addEventListener("click", () => {
+      localStorage.setItem(STORAGE_API, JSON.stringify({
+        provider: $("#api-provider").value,
+        base_url: $("#api-base-url").value.trim(),
+        model: $("#api-model").value.trim(),
+        api_key: $("#api-key").value.trim(),
+      }));
+      closeModal("modal-api");
+      showToast("API 设置已仅保存到本机浏览器");
+    });
+    $("#btn-clear-api").addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_API);
+      $("#api-key").value = "";
+      showToast("已清空本地 API 密钥");
+    });
+
+    $("#btn-open-mcp-guide").addEventListener("click", () => openModal("modal-mcp-guide"));
+    $("#btn-open-archive").addEventListener("click", () => {
+      let list = [];
+      try { list = JSON.parse(localStorage.getItem(STORAGE_ARCHIVE) || "[]"); } catch { list = []; }
+      $("#archive-list").innerHTML = list.length
+        ? list.map((it) => `<div class="archive-item"><div class="archive-meta">${escHtml(it.time)} · ${escHtml(it.type)}</div><strong>${escHtml(it.title)}</strong><div>${escHtml(it.summary)}</div></div>`).join("")
+        : `<div class="empty-hint">暂无卦档记录，先去摇一卦或翻开答案之书吧。</div>`;
+      openModal("modal-archive");
+    });
+    $("#btn-export-archive").addEventListener("click", () => {
+      const raw = localStorage.getItem(STORAGE_ARCHIVE) || "[]";
+      const blob = new Blob([raw], { type: "application/json;charset=utf-8" });
+      const a = document.createElement("a");
+      a.href = URL.createObjectURL(blob);
+      a.download = "cyber-almanac-archive.json";
+      a.click();
+    });
+    $("#btn-clear-archive").addEventListener("click", () => {
+      localStorage.removeItem(STORAGE_ARCHIVE);
+      $("#archive-list").innerHTML = `<div class="empty-hint">已清空记录。</div>`;
+    });
+
+    $("#btn-open-poster").addEventListener("click", () => { drawPoster(); openModal("modal-poster"); });
+    $("#btn-regen-poster").addEventListener("click", drawPoster);
+    $("#btn-download-poster").addEventListener("click", () => {
+      const a = document.createElement("a");
+      a.href = $("#poster-canvas").toDataURL("image/png");
+      a.download = `赛博代码黄历-${(state.almanac && state.almanac.date) || "today"}.png`;
+      a.click();
+      showToast("已下载 1080×1440 PNG 海报");
+    });
+    $("#btn-copy-report").addEventListener("click", () => {
+      const a = state.almanac;
+      const lines = [
+        `【赛博赛半仙 · 代码黄历战报】`,
+        a ? `日期：${a.date}（${a.ganzhi.full_bazi} · ${a.ganzhi.shichen_name}）` : "",
+        a ? `天象：${a.telemetry.sky_phenomenon.title}（CPU ${a.telemetry.cpu_percent}% / RAM ${a.telemetry.memory_percent}%）` : "",
+        a ? `运势：${a.fortune_level}（${a.fortune_score}分）` : "",
+        a ? `宜：${a.yi_list.map((x) => x.title).join("、")}` : "",
+        a ? `忌：${a.ji_list.map((x) => x.title).join("、")}` : "",
+        state.hexagram ? `卦象：第${state.hexagram.primary.number}卦 ${state.hexagram.primary.name}（${state.hexagram.primary.grade}）` : "",
+      ].filter(Boolean).join("\n");
+      copyText(lines, "已复制文字战报");
+    });
+  }
+
+  async function init() {
+    bindEvents();
+    updateMeritUI();
+    updateModeUI();
+    renderPartialLines();
+
+    try {
+      const st = await apiFetch("/api/status");
+      state.status = st;
+      renderMasters();
+      renderTelemetry(st.telemetry, st.ganzhi);
+
+      const badge = $("#hdr-mcp-badge");
+      if (st.mcp_mount && st.mcp_mount.installed) {
+        badge.className = "mcp-badge on";
+        badge.textContent = "MCP 已挂载";
+      } else {
+        badge.className = "mcp-badge off";
+        badge.textContent = "MCP 未挂载";
+      }
+
+      $("#focus-chips").innerHTML = (st.focus_options || []).map((f) =>
+        `<button class="focus-chip ${f === state.focus ? "active" : ""}" data-focus="${escHtml(f)}">${escHtml(f)}</button>`
+      ).join("");
+      $$(".focus-chip").forEach((b) => b.addEventListener("click", () => loadAlmanac(b.dataset.focus)));
+
+      $("#hex-presets").innerHTML = (st.preset_questions || []).map((q) =>
+        `<button class="preset-chip">${escHtml(q)}</button>`
+      ).join("");
+      $$("#hex-presets .preset-chip").forEach((b) => b.addEventListener("click", () => {
+        $("#hex-question").value = b.textContent;
+      }));
+
+      $("#ans-chapter").innerHTML = `<option value="all">全部 128 签</option>` +
+        (st.answer_chapters || []).map((c) => `<option value="${escHtml(c)}">${escHtml(c)}</option>`).join("");
+      $("#aus-action").innerHTML = (st.action_options || []).map((a) => `<option value="${escHtml(a)}">${escHtml(a)}</option>`).join("");
+      $("#tal-wish").innerHTML = (st.talisman_wishes || []).map((w) => `<option value="${escHtml(w)}">${escHtml(w)}</option>`).join("");
+      $("#fs-path").value = st.default_repo_path || ".";
+
+      // 接入指南弹窗内容
+      $("#mcp-guide-status").textContent = st.mcp_mount && st.mcp_mount.installed
+        ? `当前状态：已挂载至 ${st.mcp_mount.config_path}（保留其它服务：${(st.mcp_mount.other_servers || []).join("、") || "无"}）`
+        : `当前状态：尚未写入 Antigravity 配置，可运行 install_mcp.py --install 一键挂载`;
+      $("#guide-tools-list").innerHTML = (st.mcp_tools || []).map((t) => `<li><code>${escHtml(t.name)}</code> — ${escHtml(t.description.slice(0, 34))}…</li>`).join("");
+      $("#guide-res-list").innerHTML = [
+        ...(st.mcp_resources || []).map((r) => `<li><code>${escHtml(r.uri)}</code> — ${escHtml(r.name)}</li>`),
+        ...(st.mcp_prompts || []).map((p) => `<li><code>prompt:${escHtml(p.name)}</code> — ${escHtml(p.description.slice(0, 26))}…</li>`),
+      ].join("");
+
+      populateMcpLab();
+      renderQuickCfg();
+
+      await Promise.all([
+        loadAlmanac(),
+        scanFengShui(),
+        calcAuspicious(),
+        drawTalisman(true),
+        runMcpLab(),
+      ]);
+
+      // 每 10 秒轻刷新一次硬件天象，保持硅基天象仪实时跳动
+      setInterval(async () => {
+        try {
+          const snap = await apiFetch("/api/status");
+          renderTelemetry(snap.telemetry, snap.ganzhi);
+        } catch { /* ignore background poll hiccup */ }
+      }, 10000);
+    } catch (err) {
+      showToast(`初始化失败：${err.message}`, 4000);
+    }
+  }
+
+  document.addEventListener("DOMContentLoaded", init);
+})();
