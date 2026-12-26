@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>赛博赛半仙 · 太虚代码黄历 MCP 外挂 v2.0</title>
+  <title>赛博赛半仙 · 太虚代码黄历 MCP 外挂 v2.1</title>
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
@@ -26,7 +26,7 @@
         </svg>
       </div>
       <div class="brand-text">
-        <div class="brand-title">赛博赛半仙 · 太虚代码黄历 <span class="ver-pill">MCP v2.0</span></div>
+        <div class="brand-title">赛博赛半仙 · 太虚代码黄历 <span class="ver-pill">MCP v2.1</span></div>
         <div class="brand-sub">
           <span id="hdr-ganzhi">历法载入中…</span>
           <span class="dot-sep">·</span>
@@ -86,7 +86,10 @@
         <div class="master-stage">
           <div id="master-portrait" class="master-portrait" aria-hidden="true"></div>
           <div class="master-dialogue">
-            <div class="master-name" id="master-name">太虚道长 · 玄微子</div>
+            <div class="master-name-row">
+              <div class="master-name" id="master-name">太虚道长 · 玄微子</div>
+              <button id="btn-reroll-quip" class="mini-btn" title="换一句坐堂半仙批语">换句批语</button>
+            </div>
             <p class="master-bubble" id="master-bubble">正在观星测算本机天象…</p>
           </div>
         </div>
@@ -97,6 +100,7 @@
           <h2>硅基天象仪</h2>
           <div class="head-actions">
             <span id="tel-source-pill" class="mini-pill">—</span>
+            <button id="btn-toggle-poll" class="mini-btn active-pill" title="暂停/恢复 10 秒自动采集" aria-pressed="true">自动</button>
             <button id="btn-refresh-tel" class="mini-btn" title="立即刷新真实硬件天象">刷新</button>
           </div>
         </div>
@@ -237,6 +241,7 @@
           <button id="btn-interpret-hex" class="primary-btn small" disabled>请半仙深度解卦</button>
           <button id="btn-reset-coins" class="mini-btn">重新起卦</button>
           <button id="btn-copy-hex" class="mini-btn" disabled>复制卦辞 Markdown</button>
+          <button id="btn-open-hex-catalog" class="mini-btn">64卦宝典</button>
         </div>
         <div class="interpret-box" id="interpret-output-hexagram" hidden></div>
       </div>
@@ -265,6 +270,10 @@
             </div>
           </div>
         </div>
+        <div class="hex-actions" style="justify-content:center;">
+          <button id="btn-interpret-answer" class="primary-btn small" disabled>请半仙深度解签</button>
+        </div>
+        <div class="interpret-box" id="interpret-output-answer" hidden></div>
       </div>
 
       <!-- Tab 4: Git 风水 & 十二时辰择吉 / 测名 -->
@@ -458,10 +467,38 @@ python install_mcp.py --uninstall   # 自动备份并卸载</pre>
       <div class="modal-body poster-body">
         <canvas id="poster-canvas" width="1080" height="1440"></canvas>
         <div class="poster-actions">
+          <select id="poster-theme" class="select-input" aria-label="海报主题">
+            <option value="obsidian">玄金太虚</option>
+            <option value="cinnabar">朱砂敕令</option>
+          </select>
           <button id="btn-regen-poster" class="chip-btn">重绘当前海报</button>
           <button id="btn-download-poster" class="primary-btn small">下载 PNG 海报</button>
           <button id="btn-copy-report" class="chip-btn chip-gold">复制文字战报</button>
         </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 弹窗：周易 64 卦全索引宝典 -->
+  <div class="modal-backdrop" id="modal-hex-catalog" hidden>
+    <div class="modal-card wide" role="dialog" aria-modal="true" aria-labelledby="modal-hex-cat-title">
+      <div class="modal-head">
+        <h3 id="modal-hex-cat-title">周易六十四卦 · 赛博速查宝典</h3>
+        <button class="modal-close" data-close="modal-hex-catalog" aria-label="关闭">×</button>
+      </div>
+      <div class="modal-body">
+        <div class="divine-input-row" style="margin-bottom:10px;">
+          <input id="hex-catalog-search" type="text" class="text-input" placeholder="搜索卦名、卦序、关键词（如 泰 / 重构 / 既济）…" />
+          <select id="hex-catalog-grade" class="select-input" aria-label="按吉凶筛选">
+            <option value="all">全部吉凶</option>
+            <option value="上上卦">上上卦</option>
+            <option value="上吉卦">上吉卦</option>
+            <option value="中吉卦">中吉卦</option>
+            <option value="中平卦">中平卦</option>
+            <option value="下凶警醒卦">下凶警醒卦</option>
+          </select>
+        </div>
+        <div id="hex-catalog-list" class="archive-list"></div>
       </div>
     </div>
   </div>

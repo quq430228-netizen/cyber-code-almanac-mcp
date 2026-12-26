@@ -25,7 +25,7 @@ if str(SCRIPT_DIR) not in sys.path:
 import almanac_engine as ae  # noqa: E402
 
 SERVER_NAME = "cyber-code-almanac"
-SERVER_VERSION = "2.0.0"
+SERVER_VERSION = "2.1.0"
 
 
 def log_err(msg: str) -> None:

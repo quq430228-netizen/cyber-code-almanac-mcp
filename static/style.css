@@ -215,6 +215,14 @@ html, body {
 }
 .mini-btn:hover:not(:disabled) { border-color: var(--cyan); color: var(--text-main); }
 .mini-btn:disabled { opacity: 0.45; cursor: not-allowed; }
+.mini-btn.active-pill { border-color: rgba(34,197,94,0.5); color: #86EFAC; background: rgba(34,197,94,0.12); }
+
+.master-name-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; margin-bottom: 4px; }
+.master-name-row .master-name { margin-bottom: 0; }
+.lucky-cell { cursor: pointer; transition: border-color 0.16s ease, transform 0.12s ease; }
+.lucky-cell:hover { border-color: var(--border-gold); transform: translateY(-1px); }
+.copy-code { cursor: pointer; border-bottom: 1px dashed rgba(103,232,249,0.5); padding: 0 3px; border-radius: 4px; }
+.copy-code:hover { background: rgba(6,182,212,0.16); color: #CFFAFE; }
 
 button:focus-visible, input:focus-visible, select:focus-visible, textarea:focus-visible {
   outline: 2px solid var(--gold-bright);

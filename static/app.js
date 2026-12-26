@@ -23,6 +23,9 @@
     quickCfgKey: "antigravity",
     merit: Number(localStorage.getItem(STORAGE_MERIT) || "0"),
     audioCtx: null,
+    pollPaused: false,
+    quipIndex: 0,
+    hexCatalog: null,
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -347,7 +350,10 @@
         ["快捷键", data.lucky_shortcut],
         ["吉位方位", data.seat_direction],
       ];
-      $("#alm-lucky-grid").innerHTML = cells.map(([k, v]) => `<div class="lucky-cell"><span>${escHtml(k)}</span><strong>${escHtml(v)}</strong></div>`).join("");
+      $("#alm-lucky-grid").innerHTML = cells.map(([k, v]) => `<div class="lucky-cell" title="点击复制「${escHtml(v)}」" data-copy="${escHtml(v)}"><span>${escHtml(k)}</span><strong>${escHtml(v)}</strong></div>`).join("");
+      $$("#alm-lucky-grid .lucky-cell").forEach((cell) => {
+        cell.addEventListener("click", () => copyText(cell.dataset.copy, `已复制：${cell.dataset.copy}`));
+      });
       $("#alm-verse").textContent = `“${data.daily_verse}”`;
 
       $$(".focus-chip").forEach((b) => b.classList.toggle("active", b.dataset.focus === state.focus));
@@ -473,6 +479,7 @@
       $("#ans-sub").textContent = `半仙批注：${e.subtext}`;
       $("#ans-res-bar").style.width = `${data.resonance_percent}%`;
       $("#ans-res-pct").textContent = `${data.resonance_percent}%`;
+      $("#btn-interpret-answer").disabled = false;
       saveArchiveItem("答案之书", `${e.page_no} ${e.chapter}`, `${e.answer_cn}（所惑：${data.question}）`);
     } catch (err) {
       showToast(`翻书失败：${err.message}`, 3200);
@@ -532,8 +539,11 @@
         $("#aus-naming").innerHTML = `
           <div><strong style="color:var(--gold-bright)">「${escHtml(n.identifier)}」· ${escHtml(n.grade)}（${n.score}分）</strong> · 风格 <code>${escHtml(n.style)}</code> · 五格数理 <code>${n.ascii_numerology}</code></div>
           <div style="margin-top:3px">${n.issues.map((i) => escHtml(i)).join("；")}</div>
-          <div style="margin-top:3px;color:#67E8F9">推荐命名：${n.suggestions.map((s) => `<code>${escHtml(s)}</code>`).join(" / ")}</div>
+          <div style="margin-top:3px;color:#67E8F9">推荐命名（点击复制）：${n.suggestions.map((s) => `<code class="copy-code" data-copy="${escHtml(s)}">${escHtml(s)}</code>`).join(" / ")}</div>
         `;
+        $$("#aus-naming .copy-code").forEach((el) => {
+          el.addEventListener("click", () => copyText(el.dataset.copy, `已复制命名：${el.dataset.copy}`));
+        });
       } else {
         $("#aus-naming").innerHTML = "";
       }
@@ -722,16 +732,24 @@
     const W = 1080, H = 1440;
     const alm = state.almanac;
     const hex = state.hexagram;
+    const theme = ($("#poster-theme") && $("#poster-theme").value) || "obsidian";
+    const isRed = theme === "cinnabar";
 
     const grad = ctx.createLinearGradient(0, 0, 0, H);
-    grad.addColorStop(0, "#0A1020");
-    grad.addColorStop(0.5, "#111A2E");
-    grad.addColorStop(1, "#070B14");
+    if (isRed) {
+      grad.addColorStop(0, "#2B0808");
+      grad.addColorStop(0.5, "#3F0D0D");
+      grad.addColorStop(1, "#180404");
+    } else {
+      grad.addColorStop(0, "#0A1020");
+      grad.addColorStop(0.5, "#111A2E");
+      grad.addColorStop(1, "#070B14");
+    }
     ctx.fillStyle = grad;
     ctx.fillRect(0, 0, W, H);
 
     // 双金框
-    ctx.strokeStyle = "#F59E0B";
+    ctx.strokeStyle = isRed ? "#FBBF24" : "#F59E0B";
     ctx.lineWidth = 6;
     ctx.strokeRect(38, 38, W - 76, H - 76);
     ctx.strokeStyle = "rgba(253,230,138,0.45)";
@@ -744,7 +762,7 @@
     ctx.fillText("赛博赛半仙 · 太虚代码黄历", W / 2, 148);
 
     const gzText = alm ? `${alm.date} · ${alm.ganzhi.full_bazi} · ${alm.ganzhi.shichen_name}` : new Date().toLocaleDateString("zh-CN");
-    ctx.fillStyle = "#67E8F9";
+    ctx.fillStyle = isRed ? "#FED7AA" : "#67E8F9";
     ctx.font = "28px monospace";
     ctx.fillText(gzText, W / 2, 206);
 
@@ -784,27 +802,64 @@
         ctx.fillText(`• ${it.title}`, 576, 520 + i * 50);
       });
 
-      // 天象数据栏
-      ctx.fillStyle = "rgba(15,23,42,0.88)";
-      ctx.strokeStyle = "rgba(6,182,212,0.5)";
+      // 天象数据栏 + 迷你硅基五行雷达
+      ctx.fillStyle = isRed ? "rgba(69,10,10,0.72)" : "rgba(15,23,42,0.88)";
+      ctx.strokeStyle = isRed ? "rgba(251,191,36,0.5)" : "rgba(6,182,212,0.5)";
       ctx.lineWidth = 2;
       ctx.beginPath();
-      ctx.roundRect(92, 748, W - 184, 152, 16);
+      ctx.roundRect(92, 742, W - 184, 174, 16);
       ctx.fill(); ctx.stroke();
 
       const t = alm.telemetry;
-      ctx.textAlign = "center";
-      ctx.fillStyle = "#67E8F9";
+      ctx.textAlign = "left";
+      ctx.fillStyle = isRed ? "#FDE68A" : "#67E8F9";
       ctx.font = "bold 28px sans-serif";
-      ctx.fillText(`实时硬件天象：${t.sky_phenomenon.title}`, W / 2, 804);
+      ctx.fillText(`天象：${t.sky_phenomenon.title}`, 128, 804);
       ctx.fillStyle = "#CBD5E1";
-      ctx.font = "26px monospace";
-      ctx.fillText(`CPU ${t.cpu_percent}%  |  RAM ${t.memory_percent}%  |  DISK ${t.disk_percent}%`, W / 2, 858);
+      ctx.font = "25px monospace";
+      ctx.fillText(`CPU ${t.cpu_percent}% | RAM ${t.memory_percent}% | DISK ${t.disk_percent}%`, 128, 858);
+
+      const wx = alm.ganzhi && alm.ganzhi.silicon_wuxing;
+      if (wx) {
+        const rcx = 875, rcy = 829, rr = 52;
+        const wKeys = ["金", "木", "水", "火", "土"];
+        const wPt = (i, r) => {
+          const a = (-Math.PI / 2) + (i * 2 * Math.PI / 5);
+          return [rcx + Math.cos(a) * r, rcy + Math.sin(a) * r];
+        };
+        ctx.strokeStyle = "rgba(148,163,184,0.35)";
+        ctx.lineWidth = 1.5;
+        ctx.beginPath();
+        wKeys.forEach((_, i) => {
+          const [px, py] = wPt(i, rr);
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.closePath(); ctx.stroke();
+
+        ctx.fillStyle = "rgba(245,158,11,0.32)";
+        ctx.strokeStyle = "#FDE68A";
+        ctx.lineWidth = 2.5;
+        ctx.beginPath();
+        wKeys.forEach((k, i) => {
+          const [px, py] = wPt(i, rr * ((wx.scores[k] || 30) / 100));
+          if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+        });
+        ctx.closePath(); ctx.fill(); ctx.stroke();
+
+        ctx.textAlign = "center";
+        ctx.fillStyle = "#FDE68A";
+        ctx.font = "bold 17px sans-serif";
+        wKeys.forEach((k, i) => {
+          const [lx, ly] = wPt(i, rr + 19);
+          ctx.fillText(k, lx, ly + 6);
+        });
+      }
 
       // 诗句
+      ctx.textAlign = "center";
       ctx.fillStyle = "#FDE68A";
       ctx.font = "italic 34px STKaiti, KaiTi, serif";
-      ctx.fillText(`“${alm.daily_verse}”`, W / 2, 980);
+      ctx.fillText(`“${alm.daily_verse}”`, W / 2, 984);
     }
 
     if (hex) {
@@ -866,7 +921,7 @@
     ctx.textAlign = "center";
     ctx.fillStyle = "#94A3B8";
     ctx.font = "22px monospace";
-    ctx.fillText("Powered by Cyber Code Almanac MCP v2.0 · Zero-Dep Local Server", W / 2, 1344);
+    ctx.fillText("Powered by Cyber Code Almanac MCP v2.1 · Zero-Dep Local Server", W / 2, 1344);
   }
 
   function copyText(txt, msg = "已复制到剪贴板") {
@@ -919,9 +974,39 @@
     });
 
     $("#btn-refresh-tel").addEventListener("click", () => loadAlmanac());
+    $("#btn-toggle-poll").addEventListener("click", () => {
+      state.pollPaused = !state.pollPaused;
+      const btn = $("#btn-toggle-poll");
+      btn.textContent = state.pollPaused ? "已暂停" : "自动";
+      btn.classList.toggle("active-pill", !state.pollPaused);
+      btn.setAttribute("aria-pressed", String(!state.pollPaused));
+      showToast(state.pollPaused ? "已暂停 10 秒自动天象采集" : "已恢复 10 秒自动天象采集");
+    });
+    $("#btn-reroll-quip").addEventListener("click", () => {
+      const masters = (state.status && state.status.masters) || [];
+      const active = masters.find((m) => m.id === state.masterId) || masters[0];
+      if (!active || !active.quips || !active.quips.length) return;
+      state.quipIndex = (state.quipIndex + 1) % active.quips.length;
+      $("#master-bubble").textContent = active.quips[state.quipIndex];
+      playTone("chime");
+    });
     $("#btn-knock-fish").addEventListener("click", knockFish);
     $("#btn-knock-fish").addEventListener("keydown", (e) => {
       if (e.code === "Space" || e.code === "Enter") { e.preventDefault(); knockFish(); }
+    });
+
+    // 输入框回车直达
+    $("#hex-question").addEventListener("keydown", (e) => { if (e.key === "Enter") runDivine(null); });
+    $("#ans-question").addEventListener("keydown", (e) => { if (e.key === "Enter") drawAnswerBook(); });
+    $("#fs-path").addEventListener("keydown", (e) => { if (e.key === "Enter") scanFengShui(); });
+    $("#aus-identifier").addEventListener("keydown", (e) => { if (e.key === "Enter") calcAuspicious(); });
+    $("#tal-keeper").addEventListener("keydown", (e) => { if (e.key === "Enter") drawTalisman(false); });
+
+    // 全局 Escape 关闭任意弹窗
+    document.addEventListener("keydown", (e) => {
+      if (e.key === "Escape") {
+        $$(".modal-backdrop").forEach((bd) => { bd.hidden = true; });
+      }
     });
 
     $$(".altar-tab").forEach((tab) => tab.addEventListener("click", () => {
@@ -953,6 +1038,9 @@
     });
 
     $("#btn-draw-answer").addEventListener("click", drawAnswerBook);
+    $("#btn-interpret-answer").addEventListener("click", () => {
+      if (state.answer) runInterpret("answer_book", "#interpret-output-answer", state.answer, state.answer.question);
+    });
     $("#btn-scan-fs").addEventListener("click", scanFengShui);
     $("#btn-calc-aus").addEventListener("click", calcAuspicious);
     $("#btn-draw-talisman").addEventListener("click", () => drawTalisman(false));
@@ -1040,7 +1128,50 @@
     });
 
     $("#btn-open-poster").addEventListener("click", () => { drawPoster(); openModal("modal-poster"); });
+    $("#poster-theme").addEventListener("change", drawPoster);
     $("#btn-regen-poster").addEventListener("click", drawPoster);
+
+    // 64 卦全索引宝典（直接通过真实 MCP resources/read 拉取）
+    const renderHexCatalog = () => {
+      const list = state.hexCatalog || [];
+      const kw = ($("#hex-catalog-search").value || "").trim().toLowerCase();
+      const gr = $("#hex-catalog-grade").value || "all";
+      const filtered = list.filter((h) => {
+        if (gr !== "all" && h.grade !== gr) return false;
+        if (!kw) return true;
+        return (`${h.number} ${h.name} ${h.grade} ${h.classic_judgment} ${h.cyber_interpretation} ${h.action_guide}`).toLowerCase().includes(kw);
+      });
+      $("#hex-catalog-list").innerHTML = filtered.length
+        ? filtered.map((h) => `
+          <div class="archive-item">
+            <div class="archive-meta">第 ${h.number} 卦 · ${escHtml(h.upper)}${escHtml(h.lower)} · ${escHtml(h.grade)}</div>
+            <strong>${escHtml(h.name)}</strong> — <span style="color:var(--text-muted)">${escHtml(h.classic_judgment)}</span>
+            <div>${escHtml(h.cyber_interpretation)}</div>
+            <div style="color:#86EFAC;font-size:11.5px;margin-top:2px;">行动：${escHtml(h.action_guide)}</div>
+          </div>
+        `).join("")
+        : `<div class="empty-hint">未找到匹配的卦象。</div>`;
+    };
+    $("#btn-open-hex-catalog").addEventListener("click", async () => {
+      openModal("modal-hex-catalog");
+      if (!state.hexCatalog) {
+        $("#hex-catalog-list").innerHTML = `<div class="empty-hint">正在通过 MCP resources/read 加载 64 卦全索引…</div>`;
+        try {
+          const res = await apiFetch("/api/mcp_playground", {
+            method: "POST",
+            body: JSON.stringify({ method: "resources/read", params: { uri: "almanac://hexagrams/index" } }),
+          });
+          const text = res.response_rpc.result.contents[0].text;
+          state.hexCatalog = JSON.parse(text);
+        } catch (err) {
+          $("#hex-catalog-list").innerHTML = `<div class="empty-hint" style="color:#FCA5A5">加载失败：${escHtml(err.message)}</div>`;
+          return;
+        }
+      }
+      renderHexCatalog();
+    });
+    $("#hex-catalog-search").addEventListener("input", renderHexCatalog);
+    $("#hex-catalog-grade").addEventListener("change", renderHexCatalog);
     $("#btn-download-poster").addEventListener("click", () => {
       const a = document.createElement("a");
       a.href = $("#poster-canvas").toDataURL("image/png");
@@ -1123,8 +1254,9 @@
         runMcpLab(),
       ]);
 
-      // 每 10 秒轻刷新一次硬件天象，保持硅基天象仪实时跳动
+      // 每 10 秒轻刷新一次硬件天象，保持硅基天象仪实时跳动（支持暂停）
       setInterval(async () => {
+        if (state.pollPaused) return;
         try {
           const snap = await apiFetch("/api/status");
           renderTelemetry(snap.telemetry, snap.ganzhi);

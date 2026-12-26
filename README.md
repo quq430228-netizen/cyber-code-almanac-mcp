@@ -1,4 +1,4 @@
-# 🧰 赛博赛半仙 · 太虚代码黄历 MCP 外挂 v2.0
+# 🧰 赛博赛半仙 · 太虚代码黄历 MCP 外挂 v2.1
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python)](https://www.python.org/)
 [![Dependencies](https://img.shields.io/badge/Dependencies-Zero%20Mandatory-22C55E)](#)

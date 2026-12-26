@@ -33,7 +33,7 @@ import almanac_engine as ae  # noqa: E402
 import install_mcp  # noqa: E402
 import mcp_server  # noqa: E402
 
-VERSION = "2.0.0"
+VERSION = "2.1.0"
 DEFAULT_PORT = 8792
 BRIDGE_HUB_URL = os.environ.get("GEMINI_BRIDGE_HUB_URL", "http://127.0.0.1:18765")
 BRIDGE_HUB_SCRIPT = Path(

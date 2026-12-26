@@ -20,6 +20,7 @@ if str(PROJECT_DIR) not in sys.path:
 
 import almanac_engine as ae  # noqa: E402
 import install_mcp  # noqa: E402
+import mcp_server  # noqa: E402
 import server  # noqa: E402
 
 
@@ -212,7 +213,33 @@ class TestHTTPServerAndInstallSwitch(unittest.TestCase):
         code, st = self._req("GET", "/api/status")
         self.assertEqual(code, 200)
         self.assertTrue(st["ok"])
+        self.assertEqual(st["version"], "2.1.0")
+        self.assertEqual(server.VERSION, "2.1.0")
+        self.assertEqual(mcp_server.SERVER_VERSION, "2.1.0")
         self.assertEqual(len(st["mcp_tools"]), 6)
+
+        # 验证 almanac://hexagrams/index 资源返回完整 64 卦
+        code, hex_res = self._req("POST", "/mcp", {
+            "jsonrpc": "2.0",
+            "id": 100,
+            "method": "resources/read",
+            "params": {"uri": "almanac://hexagrams/index"},
+        })
+        self.assertEqual(code, 200)
+        hex_list = json.loads(hex_res["result"]["contents"][0]["text"])
+        self.assertEqual(sorted(x["number"] for x in hex_list), list(range(1, 65)))
+
+        # 验证答案之书离线深度解签
+        code, ans_interp = self._req("POST", "/api/interpret", {
+            "mode": "offline",
+            "master_id": "xuanwei",
+            "topic_type": "answer_book",
+            "question": "要不要重构？",
+            "context_data": ae.consult_answer_book("要不要重构？"),
+        })
+        self.assertEqual(code, 200)
+        self.assertTrue(ans_interp["ok"])
+        self.assertFalse(ans_interp["is_real_ai"])
 
         for route, body in [
             ("/api/almanac", {"focus": "通用编码"}),
