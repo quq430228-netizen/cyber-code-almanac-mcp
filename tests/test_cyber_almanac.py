@@ -3,6 +3,7 @@
 
 from __future__ import annotations
 
+import datetime as _dt
 import json
 import subprocess
 import sys
@@ -35,7 +36,36 @@ class TestAlmanacEngine(unittest.TestCase):
             self.assertIn(t["telemetry_source"], ("psutil", "win32_ctypes", "posix_stdlib"))
             if force_stdlib:
                 self.assertNotEqual(t["telemetry_source"], "psutil")
+                self.assertEqual(t["top_processes"], [])
+            else:
+                self.assertIsInstance(t["top_processes"], list)
+                for proc in t["top_processes"]:
+                    self.assertEqual(set(proc.keys()), {"name", "memory_mb"})
             self.assertIn("title", t["sky_phenomenon"])
+
+    def test_solar_term_and_bug_exorcism_and_deploy_check(self) -> None:
+        st = ae.compute_solar_term(_dt.datetime(2026, 12, 27, 8, 0))
+        self.assertEqual(st["current"], "冬至")
+        self.assertEqual(st["next"], "小寒")
+        self.assertGreater(st["days_until_next"], 0)
+
+        for sample, expected_id in [
+            ("torch.OutOfMemoryError: CUDA out of memory", "oom"),
+            ("OSError: WinError 10048 EADDRINUSE", "port_busy"),
+            ("UnicodeDecodeError: 'gbk' codec can't decode byte", "encoding"),
+            ("Access blocked by CORS policy", "cors"),
+            ("Something super weird happened", "unknown"),
+        ]:
+            res = ae.exorcise_bug_stacktrace(sample)
+            self.assertTrue(res["ok"])
+            self.assertEqual(res["demon_id"], expected_id)
+            self.assertEqual(len(res["debug_steps"]), 3)
+
+        dep = ae.evaluate_deploy_readiness("UnitTestSvc", str(PROJECT_DIR))
+        self.assertTrue(dep["ok"])
+        self.assertIn(dep["verdict_code"], ("GO", "CAUTION", "HOLD"))
+        self.assertGreaterEqual(dep["readiness_score"], 5)
+        self.assertLessEqual(dep["readiness_score"], 99)
 
     def test_jdn_ganzhi_anchor(self) -> None:
         # 2000-01-01 公历已知为儒略日 2451545，干支日柱戊午
@@ -139,24 +169,33 @@ class TestMCPStdioSubprocess(unittest.TestCase):
             {"jsonrpc": "2.0", "id": 7, "method": "tools/call", "params": {"name": "cyber_git_fengshui", "arguments": {"repo_path": str(PROJECT_DIR)}}},
             {"jsonrpc": "2.0", "id": 8, "method": "tools/call", "params": {"name": "cyber_auspicious_moment", "arguments": {"action": "上线发版", "identifier": "order_id"}}},
             {"jsonrpc": "2.0", "id": 9, "method": "tools/call", "params": {"name": "cyber_talisman_draw", "arguments": {"wish": "408上岸"}}},
+            {"jsonrpc": "2.0", "id": 91, "method": "tools/call", "params": {"name": "cyber_bug_exorcism", "arguments": {"error_message": "KeyError: 'id'"}}},
+            {"jsonrpc": "2.0", "id": 92, "method": "tools/call", "params": {"name": "cyber_deploy_check", "arguments": {"service_name": "TestSvc", "repo_path": str(PROJECT_DIR)}}},
             {"jsonrpc": "2.0", "id": 10, "method": "resources/list"},
             {"jsonrpc": "2.0", "id": 11, "method": "resources/read", "params": {"uri": "almanac://telemetry/live"}},
+            {"jsonrpc": "2.0", "id": 111, "method": "resources/read", "params": {"uri": "almanac://system/diagnostics"}},
             {"jsonrpc": "2.0", "id": 12, "method": "prompts/list"},
             {"jsonrpc": "2.0", "id": 13, "method": "prompts/get", "params": {"name": "pre-deploy-ritual", "arguments": {"service_name": "DemoSvc"}}},
+            {"jsonrpc": "2.0", "id": 131, "method": "prompts/get", "params": {"name": "bug-stacktrace-exorcism", "arguments": {"error_message": "NullPointerException"}}},
             {"jsonrpc": "2.0", "id": 14, "method": "tools/call", "params": {"name": "nonexistent_tool", "arguments": {}}},
             {"jsonrpc": "2.0", "id": 15, "method": "unknown/method"},
         ]
         replies = self._run_ndjson(msgs)
         by_id = {r["id"]: r for r in replies}
-        self.assertEqual(len(replies), 15)  # 通知不应有回包
+        self.assertEqual(len(replies), 19)  # 通知不应有回包
         self.assertEqual(by_id[1]["result"]["serverInfo"]["name"], "cyber-code-almanac")
-        self.assertEqual(len(by_id[3]["result"]["tools"]), 6)
-        for tid in range(4, 10):
+        self.assertEqual(len(by_id[3]["result"]["tools"]), 8)
+        for tool_def in by_id[3]["result"]["tools"]:
+            self.assertIn("annotations", tool_def)
+            self.assertTrue(tool_def["annotations"]["readOnlyHint"])
+        for tid in [4, 5, 6, 7, 8, 9, 91, 92]:
             self.assertFalse(by_id[tid]["result"]["isError"])
-        self.assertEqual(len(by_id[10]["result"]["resources"]), 3)
+        self.assertEqual(len(by_id[10]["result"]["resources"]), 4)
         self.assertIn("cpu_percent", by_id[11]["result"]["contents"][0]["text"])
-        self.assertEqual(len(by_id[12]["result"]["prompts"]), 3)
+        self.assertIn("bug_demon_rules", by_id[111]["result"]["contents"][0]["text"])
+        self.assertEqual(len(by_id[12]["result"]["prompts"]), 4)
         self.assertIn("DemoSvc", by_id[13]["result"]["messages"][0]["content"]["text"])
+        self.assertIn("NullPointerException", by_id[131]["result"]["messages"][0]["content"]["text"])
         self.assertTrue(by_id[14]["result"]["isError"])
         self.assertEqual(by_id[15]["error"]["code"], -32601)
 
@@ -176,7 +215,7 @@ class TestMCPStdioSubprocess(unittest.TestCase):
         _, raw_json = out.split(b"\r\n\r\n", 1)
         data = json.loads(raw_json.decode("utf-8"))
         self.assertEqual(data["id"], 42)
-        self.assertEqual(len(data["result"]["tools"]), 6)
+        self.assertEqual(len(data["result"]["tools"]), 8)
 
 
 class TestHTTPServerAndInstallSwitch(unittest.TestCase):
@@ -213,10 +252,11 @@ class TestHTTPServerAndInstallSwitch(unittest.TestCase):
         code, st = self._req("GET", "/api/status")
         self.assertEqual(code, 200)
         self.assertTrue(st["ok"])
-        self.assertEqual(st["version"], "2.1.0")
-        self.assertEqual(server.VERSION, "2.1.0")
-        self.assertEqual(mcp_server.SERVER_VERSION, "2.1.0")
-        self.assertEqual(len(st["mcp_tools"]), 6)
+        self.assertEqual(st["version"], "3.0.0")
+        self.assertEqual(server.VERSION, "3.0.0")
+        self.assertEqual(mcp_server.SERVER_VERSION, "3.0.0")
+        self.assertEqual(len(st["mcp_tools"]), 8)
+        self.assertGreaterEqual(len(st["bug_presets"]), 5)
 
         # 验证 almanac://hexagrams/index 资源返回完整 64 卦
         code, hex_res = self._req("POST", "/mcp", {
@@ -248,6 +288,8 @@ class TestHTTPServerAndInstallSwitch(unittest.TestCase):
             ("/api/git_fengshui", {"repo_path": str(PROJECT_DIR)}),
             ("/api/auspicious", {"action": "上线发版", "identifier": "good_service"}),
             ("/api/talisman", {"wish": "发版平安", "keeper": "道友", "comment_style": "python"}),
+            ("/api/exorcise", {"error_message": "TypeError: Cannot read properties of undefined"}),
+            ("/api/deploy_check", {"service_name": "WebHUD", "repo_path": str(PROJECT_DIR)}),
             ("/api/mcp_playground", {"method": "tools/list", "params": {}}),
         ]:
             code, res = self._req("POST", route, body)
@@ -257,7 +299,7 @@ class TestHTTPServerAndInstallSwitch(unittest.TestCase):
         # Streamable HTTP MCP endpoint
         code, mcp_res = self._req("POST", "/mcp", {"jsonrpc": "2.0", "id": 99, "method": "tools/list"})
         self.assertEqual(code, 200)
-        self.assertEqual(len(mcp_res["result"]["tools"]), 6)
+        self.assertEqual(len(mcp_res["result"]["tools"]), 8)
 
         # 反造假校验：api 模式不填 Key 必须返回 HTTP 400 且 is_real_ai=False
         code, err = self._req("POST", "/api/interpret", {

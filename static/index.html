@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>赛博赛半仙 · 太虚代码黄历 MCP 外挂 v2.1</title>
+  <title>赛博赛半仙 · 太虚代码黄历 MCP 外挂 v3.0</title>
   <link rel="stylesheet" href="/static/style.css" />
 </head>
 <body>
@@ -26,7 +26,7 @@
         </svg>
       </div>
       <div class="brand-text">
-        <div class="brand-title">赛博赛半仙 · 太虚代码黄历 <span class="ver-pill">MCP v2.1</span></div>
+        <div class="brand-title">赛博赛半仙 · 太虚代码黄历 <span class="ver-pill">MCP v3.0</span></div>
         <div class="brand-sub">
           <span id="hdr-ganzhi">历法载入中…</span>
           <span class="dot-sep">·</span>
@@ -123,6 +123,7 @@
         <div class="sparkline-wrap">
           <svg id="cpu-sparkline" viewBox="0 0 260 44" preserveAspectRatio="none" aria-label="CPU 实时波动折线"></svg>
           <div class="tel-meta" id="tel-meta">进程 — · 开机 —h · Py —</div>
+          <div class="top-procs" id="tel-top-procs"></div>
         </div>
 
         <div class="wuxing-box">
@@ -134,7 +135,10 @@
       <section class="card wooden-fish-card">
         <div class="section-head">
           <h2>赛博电子木鱼</h2>
-          <span class="mini-pill gold" id="merit-rank">见习码农</span>
+          <div class="head-actions">
+            <span class="mini-pill cyan" id="merit-combo" hidden>连击 x1</span>
+            <span class="mini-pill gold" id="merit-rank">见习码农</span>
+          </div>
         </div>
         <div class="fish-row">
           <button id="btn-knock-fish" class="fish-btn" aria-label="敲击赛博电子木鱼积攒功德">
@@ -156,7 +160,9 @@
           <div class="merit-stats">
             <div class="merit-num" id="merit-count">0</div>
             <div class="merit-caption">赛博功德 · Bug 退散</div>
-            <div class="merit-tip">点击或聚焦按空格敲击</div>
+            <div class="head-actions" style="margin-top:4px;">
+              <button id="btn-auto-chant" class="mini-btn" aria-pressed="false">自动念经</button>
+            </div>
           </div>
         </div>
       </section>
@@ -167,8 +173,9 @@
       <nav class="altar-tabs" role="tablist" aria-label="太虚天机功能切换">
         <button class="altar-tab active" data-tab="almanac" role="tab" aria-selected="true">今日黄历</button>
         <button class="altar-tab" data-tab="hexagram" role="tab" aria-selected="false">六爻摇卦</button>
+        <button class="altar-tab" data-tab="exorcism" role="tab" aria-selected="false">报错驱邪</button>
         <button class="altar-tab" data-tab="answer" role="tab" aria-selected="false">答案之书</button>
-        <button class="altar-tab" data-tab="fengshui" role="tab" aria-selected="false">风水 & 择吉</button>
+        <button class="altar-tab" data-tab="fengshui" role="tab" aria-selected="false">风水 &amp; 发版</button>
         <button class="altar-tab" data-tab="talisman" role="tab" aria-selected="false">请镇宅符</button>
       </nav>
 
@@ -246,7 +253,22 @@
         <div class="interpret-box" id="interpret-output-hexagram" hidden></div>
       </div>
 
-      <!-- Tab 3: 答案之书 -->
+      <!-- Tab 3: 报错驱邪 -->
+      <div class="tab-pane" id="pane-exorcism" role="tabpanel">
+        <div class="preset-row" id="bug-presets"></div>
+        <textarea id="exo-input" class="code-textarea" rows="4" placeholder="粘贴真实报错信息或异常堆栈（支持 Python / JS / Java / PyTorch / Git / SQL 等 16 类妖魔指纹）…"></textarea>
+        <div class="hex-actions">
+          <button id="btn-run-exorcism" class="primary-btn">开光驱邪诊断</button>
+          <button id="btn-interpret-exorcism" class="chip-btn chip-gold" disabled>请半仙深度会诊</button>
+          <button id="btn-copy-exorcism" class="mini-btn" disabled>复制驱邪 Markdown</button>
+        </div>
+        <div id="exo-result" class="subcard">
+          <div class="empty-hint">点击上方样本或粘贴报错后，自动识别作祟妖魔、关联真实硬件负载并生成三步排查清单。</div>
+        </div>
+        <div class="interpret-box" id="interpret-output-exorcism" hidden></div>
+      </div>
+
+      <!-- Tab 4: 答案之书 -->
       <div class="tab-pane" id="pane-answer" role="tabpanel">
         <div class="divine-input-row">
           <input id="ans-question" type="text" class="text-input" placeholder="在心中默念一个令你纠结的选择或 Bug（可选）…" maxlength="100" />
@@ -276,8 +298,21 @@
         <div class="interpret-box" id="interpret-output-answer" hidden></div>
       </div>
 
-      <!-- Tab 4: Git 风水 & 十二时辰择吉 / 测名 -->
+      <!-- Tab 5: Git 风水 & 一键发版体检 & 十二时辰择吉 / 测名 -->
       <div class="tab-pane" id="pane-fengshui" role="tabpanel">
+        <div class="subcard">
+          <div class="section-head">
+            <h3>一键发版红绿灯体检</h3>
+            <span class="mini-pill gold">Git + 硬件 + 时辰 + 卦象</span>
+          </div>
+          <div class="divine-input-row">
+            <input id="dep-service" type="text" class="text-input" value="当前项目" placeholder="服务或项目名称…" maxlength="40" />
+            <button id="btn-run-deploy" class="primary-btn small">开始发版体检</button>
+            <button id="btn-copy-deploy" class="mini-btn" disabled>复制报告</button>
+          </div>
+          <div id="dep-result" class="fs-result"></div>
+        </div>
+
         <div class="subcard">
           <div class="section-head">
             <h3>Git 仓库风水堪舆</h3>
@@ -354,10 +389,17 @@
         </div>
 
         <div class="rpc-viewer">
-          <div class="rpc-label">Request JSON-RPC</div>
+          <div class="rpc-head-row">
+            <div class="rpc-label">Request JSON-RPC</div>
+            <div class="resp-view-tabs" id="mcp-view-tabs">
+              <button class="cfg-tab active" data-view="pretty">格式化预览</button>
+              <button class="cfg-tab" data-view="raw">原始 JSON-RPC</button>
+            </div>
+          </div>
           <pre id="mcp-req-out" class="rpc-box"></pre>
-          <div class="rpc-label">Response JSON-RPC</div>
+          <div class="rpc-label">Response 输出</div>
           <pre id="mcp-resp-out" class="rpc-box resp"></pre>
+          <div class="mcp-history-row" id="mcp-history-row"></div>
         </div>
       </section>
 
@@ -470,7 +512,9 @@ python install_mcp.py --uninstall   # 自动备份并卸载</pre>
           <select id="poster-theme" class="select-input" aria-label="海报主题">
             <option value="obsidian">玄金太虚</option>
             <option value="cinnabar">朱砂敕令</option>
+            <option value="jade">青玉灵枢</option>
           </select>
+          <input id="poster-signature" type="text" class="text-input" style="max-width:155px;" placeholder="署名（可选）" maxlength="16" />
           <button id="btn-regen-poster" class="chip-btn">重绘当前海报</button>
           <button id="btn-download-poster" class="primary-btn small">下载 PNG 海报</button>
           <button id="btn-copy-report" class="chip-btn chip-gold">复制文字战报</button>

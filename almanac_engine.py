@@ -262,6 +262,39 @@ def _derive_sky_phenomenon(cpu: float, mem: float, uptime_h: float, hour: int) -
     }
 
 
+_TOP_PROCS_CACHE: tuple[float, list[dict[str, Any]]] = (0.0, [])
+
+
+def _collect_top_processes(limit: int = 3) -> list[dict[str, Any]]:
+    """安全采集内存占用前 N 进程（带 5s 缓存，仅进程名与 RSS MB，绝不读取 cmdline 或环境变量）。"""
+    global _TOP_PROCS_CACHE
+    if psutil is None:
+        return []
+    now_m = time.monotonic()
+    if now_m - _TOP_PROCS_CACHE[0] < 5.0 and _TOP_PROCS_CACHE[1]:
+        return _TOP_PROCS_CACHE[1][:limit]
+    rows: list[dict[str, Any]] = []
+    try:
+        for proc in psutil.process_iter(["name", "memory_info"]):
+            try:
+                info = proc.info
+                mi = info.get("memory_info")
+                if not mi:
+                    continue
+                name = str(info.get("name") or "unknown").strip()[:28]
+                rss_mb = round(mi.rss / (1024 ** 2), 1)
+                if rss_mb > 0:
+                    rows.append({"name": name, "memory_mb": rss_mb})
+            except Exception:
+                continue
+    except Exception:
+        return []
+    rows.sort(key=lambda x: x["memory_mb"], reverse=True)
+    top = rows[:max(3, limit)]
+    _TOP_PROCS_CACHE = (now_m, top)
+    return top[:limit]
+
+
 def collect_telemetry(force_stdlib: bool = False) -> dict[str, Any]:
     """采集本机真实硬件与时间天象；绝不造假，明确标注 telemetry_source。"""
     now = _dt.datetime.now().astimezone()
@@ -279,6 +312,7 @@ def collect_telemetry(force_stdlib: bool = False) -> dict[str, Any]:
     mem_total_gb = 0.0
     uptime_h = 0.0
     proc_count = 0
+    top_processes: list[dict[str, Any]] = []
 
     if psutil is not None and not force_stdlib:
         source = "psutil"
@@ -292,6 +326,7 @@ def collect_telemetry(force_stdlib: bool = False) -> dict[str, Any]:
             proc_count = len(psutil.pids())
         except Exception:
             proc_count = 0
+        top_processes = _collect_top_processes(3)
     elif sys.platform == "win32":
         source = "win32_ctypes"
         cpu_pct = _win32_cpu_percent(0.08)
@@ -330,6 +365,7 @@ def collect_telemetry(force_stdlib: bool = False) -> dict[str, Any]:
         "uptime_hours": uptime_h,
         "boot_time_str": boot_dt.strftime("%Y-%m-%d %H:%M"),
         "process_count": proc_count,
+        "top_processes": top_processes,
         "python_version": platform.python_version(),
         "os_summary": f"{platform.system()} {platform.release()}",
         "telemetry_source": source,
@@ -338,8 +374,46 @@ def collect_telemetry(force_stdlib: bool = False) -> dict[str, Any]:
 
 
 # ---------------------------------------------------------------------------
-# 2. 干支历法（儒略日精确日柱）与硅基五行
+# 2. 干支历法（儒略日精确日柱）、二十四节气与硅基五行
 # ---------------------------------------------------------------------------
+
+SOLAR_TERMS_APPROX: list[tuple[int, int, str]] = [
+    (1, 5, "小寒"), (1, 20, "大寒"), (2, 4, "立春"), (2, 19, "雨水"),
+    (3, 5, "惊蛰"), (3, 20, "春分"), (4, 4, "清明"), (4, 20, "谷雨"),
+    (5, 5, "立夏"), (5, 21, "小满"), (6, 5, "芒种"), (6, 21, "夏至"),
+    (7, 7, "小暑"), (7, 22, "大暑"), (8, 7, "立秋"), (8, 23, "处暑"),
+    (9, 7, "白露"), (9, 23, "秋分"), (10, 8, "寒露"), (10, 23, "霜降"),
+    (11, 7, "立冬"), (11, 22, "小雪"), (12, 7, "大雪"), (12, 21, "冬至"),
+]
+
+
+def compute_solar_term(dt: _dt.datetime) -> dict[str, Any]:
+    """根据公历日期计算当前所处二十四节气、已过天数及下一节气倒计时。"""
+    today = _dt.date(dt.year, dt.month, dt.day)
+    candidates: list[tuple[_dt.date, str]] = []
+    for yr in (dt.year - 1, dt.year, dt.year + 1):
+        for m, d, name in SOLAR_TERMS_APPROX:
+            candidates.append((_dt.date(yr, m, d), name))
+    candidates.sort(key=lambda item: item[0])
+
+    cur_date, cur_name = candidates[0]
+    next_date, next_name = candidates[1]
+    for idx in range(len(candidates) - 1):
+        if candidates[idx][0] <= today < candidates[idx + 1][0]:
+            cur_date, cur_name = candidates[idx]
+            next_date, next_name = candidates[idx + 1]
+            break
+
+    days_since = (today - cur_date).days
+    days_until = (next_date - today).days
+    return {
+        "current": cur_name,
+        "days_since": days_since,
+        "next": next_name,
+        "days_until_next": days_until,
+        "summary": f"{cur_name}第 {days_since + 1} 天 · {days_until} 天后{next_name}",
+    }
+
 
 def gregorian_to_jdn(year: int, month: int, day: int) -> int:
     """公历转儒略日（JDN）。2000-01-01 -> 2451545。"""
@@ -425,6 +499,7 @@ def compute_ganzhi_and_wuxing(dt: _dt.datetime, telemetry: dict[str, Any]) -> di
         "土": "土弱则根基不稳，宜立刻 git commit、备份关键配置与补齐测试。",
     }
 
+    solar_term = compute_solar_term(dt)
     return {
         "year_gz": year_gz,
         "month_gz": month_gz,
@@ -436,6 +511,7 @@ def compute_ganzhi_and_wuxing(dt: _dt.datetime, telemetry: dict[str, Any]) -> di
         "shichen_range": shichen_range,
         "shichen_index": shichen_idx,
         "jdn": jdn,
+        "solar_term": solar_term,
         "silicon_wuxing": {
             "scores": scores,
             "labels": {
@@ -1612,3 +1688,472 @@ def get_hexagram_index_summary() -> list[dict[str, Any]]:
         })
     items.sort(key=lambda x: x["number"])
     return items
+
+
+# ---------------------------------------------------------------------------
+# 9. 十六类报错驱邪诊断引擎（Bug Demon Exorcism）
+# ---------------------------------------------------------------------------
+
+BUG_DEMON_RULES: list[dict[str, Any]] = [
+    {
+        "id": "oom",
+        "pattern": r"cuda out of memory|\boom\b|memoryerror|heap out of memory|alloc.*failed",
+        "demon": "显存贪吃蛇 · OOM魔",
+        "category": "资源耗尽",
+        "severity": "高危红煞",
+        "root_cause": "张量批次、缓存或内存对象持续膨胀，触碰了显存或物理内存上限。",
+        "steps": [
+            "调小 batch_size / max_tokens，或在推理前加 torch.no_grad() / 释放未用引用。",
+            "检查是否把大文件、全量查询结果或模型重复加载进循环内存。",
+            "关闭占用内存过高的无关标签页或旧进程，再重跑最小复现。",
+        ],
+        "mantra": "显存留三分余地，模型方能长治久安。",
+    },
+    {
+        "id": "port_busy",
+        "pattern": r"eaddrinuse|address already in use|winerror 10048|port.*already",
+        "demon": "端口占山王 · 霸口妖",
+        "category": "网络/进程",
+        "severity": "中危黄煞",
+        "root_cause": "上次未退出的旧服务进程或另一工具占用了同一监听端口。",
+        "steps": [
+            "用 netstat / lsof / Get-NetTCPConnection 查出占用该端口的 PID。",
+            "确认是旧残留实例后再结束它，或直接通过 --port 换用空闲端口。",
+            "在启动脚本中加入端口检测提示，防止以后静默撞车。",
+        ],
+        "mantra": "旧魂未散新主难安，先清端口再开坛。",
+    },
+    {
+        "id": "encoding",
+        "pattern": r"unicodedecodeerror|unicodeencodeerror|'gbk' codec|utf-8|codec can't",
+        "demon": "编码乱码瘴 · 字符煞",
+        "category": "编码字符",
+        "severity": "中危黄煞",
+        "root_cause": "Windows 默认 GBK/CP936 与 UTF-8 文件或标准输出编码不一致。",
+        "steps": [
+            "所有 open() / read_text() / write_text() 显式传入 encoding='utf-8'。",
+            "CLI 入口对 sys.stdout/stderr 调用 reconfigure(encoding='utf-8')。",
+            "批处理脚本顶部加上 chcp 65001 >nul 防止中文终端乱码。",
+        ],
+        "mantra": "天下文字归于 UTF-8，乱码瘴气自然消。",
+    },
+    {
+        "id": "null_ptr",
+        "pattern": r"nonetype|nullpointerexception|cannot read propert(y|ies) of (undefined|null)|typeerror:.*null|undefined is not",
+        "demon": "空指针幽灵 · 虚无魅",
+        "category": "空值边界",
+        "severity": "中危黄煞",
+        "root_cause": "在上游返回 None / null / undefined 时直接访问了属性、方法或下标。",
+        "steps": [
+            "沿着报错行回溯那个为 None 的变量是在哪一步丢失或未返回的。",
+            "在入口边界显式校验并早返回，使用可选链 (?.) 或默认值兜底。",
+            "确认上游函数是否忘记写 return 语句或被异常分支吞掉。",
+        ],
+        "mantra": "凡入口皆防虚无，空值不再半夜来袭。",
+    },
+    {
+        "id": "missing_module",
+        "pattern": r"modulenotfounderror|importerror|cannot find module|no module named",
+        "demon": "断链失踪鬼 · 缺包煞",
+        "category": "依赖环境",
+        "severity": "中危黄煞",
+        "root_cause": "依赖未装在当前 Python/Node 解释器环境，或虚拟环境激活错位。",
+        "steps": [
+            "核对 sys.executable / which python 是否是你安装依赖的同一解释器。",
+            "检查本地模块导入路径（工作目录 / sys.path）与文件名大小写拼写。",
+            "优先用标准库或按项目说明安装对应依赖后重跑。",
+        ],
+        "mantra": "环境同源路径清，缺包之鬼无处藏。",
+    },
+    {
+        "id": "bounds",
+        "pattern": r"keyerror|indexerror|list index out of range|outofbounds|arrayindexoutofbounds",
+        "demon": "越界踏空精 · 悬崖妖",
+        "category": "索引边界",
+        "severity": "中危黄煞",
+        "root_cause": "字典缺少预期键名，或列表/字符串为空及长度不足导致下标越界。",
+        "steps": [
+            "打印出报错那一刻真实的 dict.keys() 或列表 len()。",
+            "改用 dict.get(key, default) 并对空集合加前置长度判断。",
+            "检查 <= 与 < 的边界差一错误（off-by-one）。",
+        ],
+        "mantra": "取键先问在不在，行步必守边界线。",
+    },
+    {
+        "id": "cors",
+        "pattern": r"\bcors\b|access-control-allow-origin|blocked by cors|preflight",
+        "demon": "跨域结界兽 · 门禁妖",
+        "category": "浏览器安全",
+        "severity": "中危黄煞",
+        "root_cause": "前端页面来源（协议/域名/端口）与后端接口不一致且缺少 CORS 放行头。",
+        "steps": [
+            "确认是否直接双击了 file:// 打开 HTML；应通过本地 HTTP 服务访问。",
+            "同源部署或由后端正确响应 OPTIONS 预检与 Access-Control-Allow-Origin。",
+            "检查请求头中是否携带了未在 Allow-Headers 列出的自定义头。",
+        ],
+        "mantra": "同源则顺，跨域须验通行令牌。",
+    },
+    {
+        "id": "auth_perm",
+        "pattern": r"\b401\b|\b403\b|unauthorized|forbidden|permissionerror|eacces|invalid api key",
+        "demon": "权限铁门神 · 令牌煞",
+        "category": "鉴权/权限",
+        "severity": "高危红煞",
+        "root_cause": "API Key/Token 失效、未配置，或当前进程缺少目标文件/目录读写权限。",
+        "steps": [
+            "核对环境变量/本地设置中的密钥是否完整、无多余空格或已过期。",
+            "检查目标文件是否被另一程序占用锁定（如 Excel/编辑器/杀软）。",
+            "确认鉴权头格式（Bearer <key>）符合接口文档要求。",
+        ],
+        "mantra": "钥匙对则百门开，切记密钥勿入库。",
+    },
+    {
+        "id": "rate_limit",
+        "pattern": r"\b429\b|rate limit|too many requests|quota exceeded|resource_exhausted",
+        "demon": "限流雷公 · 频控劫",
+        "category": "配额限流",
+        "severity": "中危黄煞",
+        "root_cause": "短时间并发请求过密或账户配额耗尽，触发服务端限流保护。",
+        "steps": [
+            "立刻降低并发度，加入指数退避重试（如 1s → 2s → 4s）。",
+            "检查代码是否陷入了无间隔死循环重试调用接口。",
+            "确认账户剩余额度或切换到备用模型/本地离线模式。",
+        ],
+        "mantra": "细水长流不惊雷，退避三步路更宽。",
+    },
+    {
+        "id": "timeout",
+        "pattern": r"timeout|etimedout|readtimeout|connecttimeout|\b504\b|\b502\b|bad gateway",
+        "demon": "断网迷雾妖 · 超时煞",
+        "category": "网络超时",
+        "severity": "中危黄煞",
+        "root_cause": "上游服务响应慢、代理未通、防火墙拦截或目标端口根本未启动。",
+        "steps": [
+            "先用最小健康检查确认目标地址与端口确实可达。",
+            "核对系统代理设置（HTTP_PROXY/HTTPS_PROXY）是否误劫持了本机地址。",
+            "给外部请求设置合理超时与清晰的失败提示，勿静默卡死。",
+        ],
+        "mantra": "雾锁长桥先探灯，连通基线再谈逻辑。",
+    },
+    {
+        "id": "syntax",
+        "pattern": r"syntaxerror|indentationerror|unexpected token|unexpected end of json|jsondecodeerror",
+        "demon": "括号错位精 · 语法妖",
+        "category": "语法/格式",
+        "severity": "轻症青煞",
+        "root_cause": "少闭合括号/引号、混用缩进，或把 HTML/报错页当 JSON 解析了。",
+        "steps": [
+            "重点看报错行的上一行末尾是否漏掉逗号、冒号或右括号。",
+            "若为 JSON 解析失败，先打印原始响应文本前 200 字符看真实内容。",
+            "运行 python -m py_compile 或编辑器格式化一键排查。",
+        ],
+        "mantra": "一符不苟万象明，看上一行常得真经。",
+    },
+    {
+        "id": "recursion",
+        "pattern": r"recursionerror|maximum call stack|stackoverflowerror|stack overflow",
+        "demon": "无尽回廊魔 · 死递归",
+        "category": "逻辑循环",
+        "severity": "高危红煞",
+        "root_cause": "递归函数缺少终止条件，或对象引用形成了循环序列化/调用。",
+        "steps": [
+            "检查递归基线条件是否覆盖了全部边界输入（0、空、负数）。",
+            "确认属性 getter/setter 或事件监听是否互相触发形成了环。",
+            "必要时将深层递归改写为显式栈迭代，避免栈溢出。",
+        ],
+        "mantra": "有入必有出，断环方破无尽廊。",
+    },
+    {
+        "id": "concurrency",
+        "pattern": r"deadlock|race condition|concurrentmodification|lock timeout|brokenpipe|database is locked",
+        "demon": "双龙锁死煞 · 并发魔",
+        "category": "并发/锁",
+        "severity": "高危红煞",
+        "root_cause": "多线程/异步任务竞争同一资源、加锁顺序相反或连接未及时释放。",
+        "steps": [
+            "检查是否有长耗时 I/O 操作被包裹在锁或事务内部。",
+            "统一所有线程的加锁顺序，给锁与数据库连接加上超时。",
+            "用最小双线程复现脚本验证竞态，修完补上回归测试。",
+        ],
+        "mantra": "锁宜短而有序，莫教双龙互噬尾。",
+    },
+    {
+        "id": "file_not_found",
+        "pattern": r"filenotfounderror|\benoent\b|no such file or directory|cannot find the path",
+        "demon": "路径迷魂阵 · 失踪鬼",
+        "category": "路径文件",
+        "severity": "轻症青煞",
+        "root_cause": "相对路径基准目录不同、文件未提前创建，或路径含空格/反斜杠转义。",
+        "steps": [
+            "用 Path(__file__).resolve().parent 替代硬编码相对路径。",
+            "打印出解析后的绝对路径并核对真实磁盘是否存在该文件。",
+            "写入前确保父目录 mkdir(parents=True, exist_ok=True)。",
+        ],
+        "mantra": "相对易迷绝对明，先验路径再读写。",
+    },
+    {
+        "id": "git_conflict",
+        "pattern": r"merge conflict|<<<<<<<|non-fast-forward|unmerged paths|\bconflict\b",
+        "demon": "分支裂魂煞 · 冲突妖",
+        "category": "版本控制",
+        "severity": "中危黄煞",
+        "root_cause": "多端同时修改同一段代码，或远端有新提交未先拉取合并。",
+        "steps": [
+            "先运行 git status 列出全部冲突文件，绝不盲目 git push --force。",
+            "逐个打开含 <<<<<<< 标记的文件，确认保留正确逻辑并删除标记。",
+            "跑通测试后再 commit，若远端领先则 git pull --rebase 后重推。",
+        ],
+        "mantra": "强推一时爽，覆水最难收。",
+    },
+    {
+        "id": "sql_err",
+        "pattern": r"operationalerror|integrityerror|syntax error at or near|unique constraint|foreign key|sqlite3",
+        "demon": "库表锁魂精 · 约束煞",
+        "category": "数据库",
+        "severity": "高危红煞",
+        "root_cause": "表结构未迁移、主键/唯一约束冲突、空字段违规或 SQL 拼接语法错。",
+        "steps": [
+            "确认目标库路径与迁移版本是否已应用到最新。",
+            "检查全部 SQL 使用参数化占位符（? / %s），杜绝字符串直拼。",
+            "核对冲突字段约束，必要时使用 upsert 或先查后写。",
+        ],
+        "mantra": "数据结构先行，库表方能稳如山。",
+    },
+]
+
+BUG_PRESET_SAMPLES: list[dict[str, str]] = [
+    {"label": "显存 OOM", "error": "torch.OutOfMemoryError: CUDA out of memory. Tried to allocate 2.50 GiB"},
+    {"label": "端口占用", "error": "OSError: [WinError 10048] Only one usage of each socket address (EADDRINUSE :8792)"},
+    {"label": "GBK 乱码", "error": "UnicodeDecodeError: 'gbk' codec can't decode byte 0x80 in position 42"},
+    {"label": "空指针", "error": "TypeError: Cannot read properties of undefined (reading 'user_id')"},
+    {"label": "CORS 跨域", "error": "Access to fetch at 'http://127.0.0.1:8792/api/status' blocked by CORS policy"},
+]
+
+
+def _detect_language(error_message: str, language: str = "auto") -> str:
+    lang = (language or "auto").strip().lower()
+    if lang not in ("", "auto"):
+        return lang
+    low = error_message.lower()
+    if any(k in low for k in ("traceback (most recent call last)", "nonetype", "modulenotfounderror", "unicodedecodeerror", "sqlite3")):
+        return "python"
+    if any(k in low for k in ("typeerror: cannot read properties", "unexpected token", "cors", "enoent", "eaddrinuse")):
+        return "javascript/node"
+    if any(k in low for k in ("nullpointerexception", "stackoverflowerror", "concurrentmodification")):
+        return "java"
+    if any(k in low for k in ("merge conflict", "<<<<<<<", "non-fast-forward")):
+        return "git"
+    if any(k in low for k in ("cuda out of memory", "torch.")):
+        return "pytorch/ml"
+    return "general"
+
+
+def exorcise_bug_stacktrace(
+    error_message: str,
+    language: str = "auto",
+    telemetry: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """根据真实报错特征匹配 16 类赛博妖魔原型，融合本机实时硬件负载给出驱邪排查清单。"""
+    if telemetry is None:
+        telemetry = collect_telemetry()
+
+    raw = (error_message or "").strip()
+    if not raw:
+        return {"ok": False, "error": "请先粘贴一段报错信息或异常栈文本。"}
+
+    detected_lang = _detect_language(raw, language)
+    matched_rule = None
+    matched_token = ""
+    for rule in BUG_DEMON_RULES:
+        m = re.search(rule["pattern"], raw, re.I)
+        if m:
+            matched_rule = rule
+            matched_token = m.group(0)
+            break
+
+    if matched_rule is None:
+        matched_rule = {
+            "id": "unknown",
+            "demon": "无名玄学怪 · 混沌未知妖",
+            "category": "未知异常",
+            "severity": "中危黄煞",
+            "root_cause": "未命中常见 16 类异常指纹，可能属于业务自定义错误或环境特有现象。",
+            "steps": [
+                "保留完整报错上下文（入参、命令、版本号、触发步骤），切勿只截最后一行。",
+                "搭建最小复现脚本并做二分注释定位，剥离无关业务逻辑。",
+                "确认最近一次改动的 git diff，优先排查新增分支与外部依赖。",
+            ],
+            "mantra": "能复现即能破除，莫被表象乱了道心。",
+        }
+        matched_token = "未命中预设指纹"
+
+    hw_notes: list[str] = []
+    if telemetry["memory_percent"] >= 80:
+        hw_notes.append(f"实时内存已占 {telemetry['memory_percent']}%，可能加剧卡顿或 OOM。")
+    if telemetry["cpu_percent"] >= 75:
+        hw_notes.append(f"实时 CPU 负载高达 {telemetry['cpu_percent']}%，排查超时/并发前请先看资源争抢。")
+    if telemetry["disk_percent"] >= 90:
+        hw_notes.append(f"实时磁盘已占 {telemetry['disk_percent']}%，谨防写入失败或缓存爆炸。")
+    hw_correlation = " ".join(hw_notes) if hw_notes else f"当前硬件状态尚稳（CPU {telemetry['cpu_percent']}% / RAM {telemetry['memory_percent']}%），可排除明显算力窒息。"
+
+    return {
+        "ok": True,
+        "demon_id": matched_rule["id"],
+        "demon_name": matched_rule["demon"],
+        "category": matched_rule["category"],
+        "severity": matched_rule["severity"],
+        "matched_pattern": matched_token,
+        "language_detected": detected_lang,
+        "root_cause_hint": matched_rule["root_cause"],
+        "debug_steps": list(matched_rule["steps"]),
+        "hardware_correlation": hw_correlation,
+        "calming_mantra": matched_rule["mantra"],
+        "error_preview": raw[:280],
+        "telemetry_snapshot": {
+            "cpu_percent": telemetry["cpu_percent"],
+            "memory_percent": telemetry["memory_percent"],
+            "disk_percent": telemetry["disk_percent"],
+            "iso_time": telemetry["iso_time"],
+            "telemetry_source": telemetry["telemetry_source"],
+        },
+    }
+
+
+# ---------------------------------------------------------------------------
+# 10. 一键发版红绿灯综合体检（Pre-Deploy Composite Audit）
+# ---------------------------------------------------------------------------
+
+def evaluate_deploy_readiness(
+    service_name: str = "当前项目",
+    repo_path: str = ".",
+    telemetry: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """综合实时硬件天象 + 真实 Git 风水 + 十二时辰择吉 + 六爻卦象，给出 GO / CAUTION / HOLD 结论。"""
+    if telemetry is None:
+        telemetry = collect_telemetry()
+
+    svc = (service_name or "当前项目").strip()[:40] or "当前项目"
+    now = _dt.datetime.now().astimezone()
+    git_res = analyze_git_fengshui(repo_path, telemetry=telemetry)
+    aus_res = calc_auspicious_moment_and_name("上线发版", telemetry=telemetry)
+    hex_res = divine_hexagram(f"发布「{svc}」是否平稳无坑？", telemetry=telemetry)
+    tal_res = draw_cyber_talisman("发版平安", keeper=svc[:12], comment_style="python", telemetry=telemetry)
+
+    blockers: list[str] = []
+    warnings: list[str] = []
+    passed: list[str] = []
+    score = 86
+
+    # 1. Git 风水硬检查
+    if not git_res.get("ok"):
+        warnings.append(f"目录检查未通过：{git_res.get('error')}")
+        score -= 10
+    elif git_res.get("is_git_repo"):
+        wt = git_res["working_tree"]
+        cs = git_res["commit_stats"]
+        if wt["conflicts"] > 0:
+            blockers.append(f"存在 {wt['conflicts']} 个未解决 Git 合并冲突（严禁带冲突上线）")
+            score -= 45
+        else:
+            passed.append("Git 无合并冲突")
+        dirty = wt["modified"] + wt["untracked"]
+        if dirty >= 5:
+            warnings.append(f"工作区有 {dirty} 个未提交变动（建议先提交或 stash 再发版）")
+            score -= 12
+        elif dirty > 0:
+            warnings.append(f"工作区有 {dirty} 个轻量未提交变动，请确认是否纳入本次版本")
+            score -= 5
+        else:
+            passed.append("Git 工作区洁净无残留")
+        if cs["panic_ratio"] >= 50:
+            warnings.append(f"近 {cs['sampled']} 次提交救火词占比达 {cs['panic_ratio']}%，建议补齐回归测试")
+            score -= 10
+    else:
+        warnings.append("目标目录未初始化 Git 仓库，缺乏版本回退锚点")
+        score -= 12
+
+    # 2. 真实硬件天象
+    if telemetry["disk_percent"] >= 95:
+        blockers.append(f"磁盘占用已达 {telemetry['disk_percent']}%，有写入/日志爆满风险")
+        score -= 25
+    elif telemetry["disk_percent"] >= 88:
+        warnings.append(f"磁盘占用偏高（{telemetry['disk_percent']}%）")
+        score -= 8
+    else:
+        passed.append(f"磁盘空间充足（剩余 {telemetry['disk_free_gb']} GB）")
+
+    if telemetry["cpu_percent"] >= 85:
+        warnings.append(f"CPU 负载偏热（{telemetry['cpu_percent']}%），建议等高峰过去再构建发布")
+        score -= 12
+    else:
+        passed.append(f"CPU 负载可控（{telemetry['cpu_percent']}%）")
+
+    if telemetry["memory_percent"] >= 90:
+        warnings.append(f"内存水位告急（{telemetry['memory_percent']}%），谨防构建 OOM")
+        score -= 12
+    else:
+        passed.append(f"内存水位健康（{telemetry['memory_percent']}%）")
+
+    # 3. 时令与十二时辰
+    cur_slot = next((s for s in aus_res["timeline"] if s["is_current"]), aus_res["best_window"])
+    if now.weekday() == 4 and now.hour >= 15:
+        warnings.append("当下正值周五下午敏感时段，无灰度/回滚开关建议延至周一")
+        score -= 12
+    if cur_slot["level"] == "凶":
+        warnings.append(f"当前「{cur_slot['shichen']}」发版吉分偏低（{cur_slot['score']}分），更宜在「{aus_res['best_window']['shichen']}」({aus_res['best_window']['range']}) 发布")
+        score -= 8
+    else:
+        passed.append(f"当前「{cur_slot['shichen']}」适合发布节奏（{cur_slot['score']}分 · {cur_slot['level']}）")
+
+    # 4. 卦象辅助（轻量修正，不压倒真实工程阻塞项）
+    hex_grade = hex_res["primary"]["grade"]
+    if "凶" in hex_grade:
+        warnings.append(f"占得警醒卦「{hex_res['primary']['name']}」，请双倍复核回滚方案与监控")
+        score -= 6
+    else:
+        passed.append(f"卦象加持：第 {hex_res['primary']['number']} 卦「{hex_res['primary']['name']}」（{hex_grade}）")
+
+    score = max(5, min(99, score))
+    if blockers or score < 48:
+        verdict_code = "HOLD"
+        verdict_label = "红灯封板 · 强烈建议暂缓"
+    elif warnings or score < 76:
+        verdict_code = "CAUTION"
+        verdict_label = "黄灯灰度 · 谨慎观察"
+    else:
+        verdict_code = "GO"
+        verdict_label = "绿灯放行 · 顺滑上线"
+
+    return {
+        "ok": True,
+        "service_name": svc,
+        "repo_path": git_res.get("path", repo_path),
+        "readiness_score": score,
+        "verdict_code": verdict_code,
+        "verdict_label": verdict_label,
+        "blockers": blockers,
+        "warnings": warnings,
+        "passed_checks": passed,
+        "best_window": aus_res["best_window"],
+        "current_window": cur_slot,
+        "hexagram_summary": {
+            "number": hex_res["primary"]["number"],
+            "name": hex_res["primary"]["name"],
+            "grade": hex_grade,
+            "action_guide": hex_res["primary"]["action_guide"],
+        },
+        "git_summary": {
+            "is_git_repo": git_res.get("is_git_repo", False),
+            "branch": git_res.get("branch"),
+            "fengshui_score": git_res.get("fengshui_score"),
+            "aura_title": git_res.get("aura_title"),
+        },
+        "release_talisman": tal_res,
+        "telemetry_snapshot": {
+            "cpu_percent": telemetry["cpu_percent"],
+            "memory_percent": telemetry["memory_percent"],
+            "disk_percent": telemetry["disk_percent"],
+            "iso_time": telemetry["iso_time"],
+            "telemetry_source": telemetry["telemetry_source"],
+        },
+    }

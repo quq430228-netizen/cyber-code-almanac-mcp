@@ -26,6 +26,14 @@
     pollPaused: false,
     quipIndex: 0,
     hexCatalog: null,
+    exorcism: null,
+    deployCheck: null,
+    mcpViewMode: "pretty",
+    lastMcpResp: null,
+    mcpHistory: [],
+    comboCount: 0,
+    lastKnockMs: 0,
+    chantTimer: null,
   };
 
   const $ = (sel) => document.querySelector(sel);
@@ -245,8 +253,20 @@
     }
 
     if (gz) {
-      $("#hdr-ganzhi").textContent = `${gz.full_bazi} · ${gz.shichen_name}（${gz.shichen_alias}）`;
+      const stTxt = gz.solar_term ? ` · ${gz.solar_term.current}` : "";
+      $("#hdr-ganzhi").textContent = `${gz.full_bazi} · ${gz.shichen_name}（${gz.shichen_alias}）${stTxt}`;
       renderWuXingRadar(gz.silicon_wuxing);
+    }
+
+    const portrait = $("#master-portrait");
+    if (portrait) portrait.classList.toggle("hot", Number(tel.cpu_percent) >= 75);
+
+    const topEl = $("#tel-top-procs");
+    if (topEl) {
+      const procs = tel.top_processes || [];
+      topEl.innerHTML = procs.length
+        ? procs.map((p) => `<span class="proc-chip" title="实时内存占用">${escHtml(p.name)} ${p.memory_mb}M</span>`).join("")
+        : "";
     }
   }
 
@@ -295,6 +315,15 @@
   }
 
   function knockFish() {
+    const nowMs = Date.now();
+    state.comboCount = (nowMs - state.lastKnockMs <= 1600) ? state.comboCount + 1 : 1;
+    state.lastKnockMs = nowMs;
+    const comboEl = $("#merit-combo");
+    if (comboEl) {
+      comboEl.hidden = state.comboCount < 2;
+      comboEl.textContent = `连击 x${state.comboCount}`;
+    }
+
     state.merit += 1;
     localStorage.setItem(STORAGE_MERIT, String(state.merit));
     updateMeritUI();
@@ -307,7 +336,7 @@
     const texts = ["功德 +1", "Bug -1", "显存 +1%", "编译必过", "怨气消散"];
     const span = document.createElement("span");
     span.className = "float-pop";
-    span.textContent = texts[state.merit % texts.length];
+    span.textContent = state.comboCount >= 3 ? `${texts[state.merit % texts.length]} x${state.comboCount}` : texts[state.merit % texts.length];
     $("#fish-float-layer").appendChild(span);
     setTimeout(() => span.remove(), 950);
   }
@@ -331,6 +360,7 @@
       $("#alm-sky-title").textContent = data.telemetry.sky_phenomenon.title;
       $("#alm-sky-summary").textContent = data.telemetry.sky_phenomenon.summary;
       $("#alm-sky-tags").innerHTML = (data.telemetry.sky_phenomenon.tags || [])
+        .concat(data.ganzhi && data.ganzhi.solar_term ? [data.ganzhi.solar_term.summary] : [])
         .map((t) => `<span class="sky-mini">${escHtml(t)}</span>`).join("");
 
       const renderItems = (items) => items.map((it) => `
@@ -487,7 +517,76 @@
   }
 
   // -------------------------------------------------------------------------
-  // Tab 4: Git 风水 & 十二时辰择吉 / 测名
+  // Tab 3 (v3.0): 报错驱邪诊断
+  // -------------------------------------------------------------------------
+  async function runExorcism() {
+    const errMsg = $("#exo-input").value.trim();
+    if (!errMsg) {
+      showToast("请先粘贴报错信息或点击上方样本", 2800);
+      return;
+    }
+    try {
+      const data = await apiFetch("/api/exorcise", {
+        method: "POST",
+        body: JSON.stringify({ error_message: errMsg, master_id: state.masterId }),
+      });
+      state.exorcism = data;
+      const sevCls = data.severity.includes("高") ? "high" : data.severity.includes("轻") ? "low" : "mid";
+      $("#exo-result").innerHTML = `
+        <div class="exo-head">
+          <div class="exo-demon">${escHtml(data.demon_name)}</div>
+          <span class="sev-pill ${sevCls}">${escHtml(data.severity)}</span>
+        </div>
+        <div style="font-size:11.5px;color:var(--text-muted)">分类：${escHtml(data.category)} · 语言：<code>${escHtml(data.language_detected)}</code> · 命中指纹：<code>${escHtml(data.matched_pattern)}</code></div>
+        <div style="font-size:12.5px;color:var(--text-main)"><strong>病根直指：</strong>${escHtml(data.root_cause_hint)}</div>
+        <div style="font-size:11.5px;color:#67E8F9"><strong>硬件关联：</strong>${escHtml(data.hardware_correlation)}</div>
+        <ol class="fs-list">${data.debug_steps.map((s) => `<li>${escHtml(s)}</li>`).join("")}</ol>
+        <div class="verse-box" style="font-size:13px;padding:6px 10px;">镇心咒：“${escHtml(data.calming_mantra)}”</div>
+      `;
+      $("#btn-interpret-exorcism").disabled = false;
+      $("#btn-copy-exorcism").disabled = false;
+      playTone("seal");
+      saveArchiveItem("报错驱邪", `${data.demon_name}（${data.severity}）`, data.root_cause_hint);
+    } catch (err) {
+      showToast(`驱邪诊断失败：${err.message}`, 3200);
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Tab 5 (v3.0): 一键发版红绿灯体检
+  // -------------------------------------------------------------------------
+  async function runDeployCheck() {
+    const svc = $("#dep-service").value.trim() || "当前项目";
+    const repoPath = $("#fs-path").value.trim() || ".";
+    try {
+      const data = await apiFetch("/api/deploy_check", {
+        method: "POST",
+        body: JSON.stringify({ service_name: svc, repo_path: repoPath, master_id: state.masterId }),
+      });
+      state.deployCheck = data;
+      const cls = data.verdict_code === "GO" ? "go" : data.verdict_code === "HOLD" ? "hold" : "caution";
+      const hx = data.hexagram_summary;
+      $("#dep-result").innerHTML = `
+        <div class="deploy-banner">
+          <div class="traffic-light ${cls}">${data.readiness_score}</div>
+          <div>
+            <div><strong style="color:var(--gold-bright)">${escHtml(data.verdict_label)}</strong></div>
+            <div style="font-size:11px;color:var(--text-muted)">最佳窗口：${escHtml(data.best_window.shichen)}（${escHtml(data.best_window.range)}） · 辅卦：第${hx.number}卦「${escHtml(hx.name)}」（${escHtml(hx.grade)}）</div>
+          </div>
+        </div>
+        ${data.blockers.length ? `<ul class="fs-list" style="color:#FCA5A5">${data.blockers.map((b) => `<li>⛔ 阻塞：${escHtml(b)}</li>`).join("")}</ul>` : ""}
+        ${data.warnings.length ? `<ul class="fs-list" style="color:#FDE68A">${data.warnings.map((w) => `<li>⚠️ 提醒：${escHtml(w)}</li>`).join("")}</ul>` : ""}
+        <ul class="fs-list" style="color:#86EFAC">${data.passed_checks.map((p) => `<li>✅ 通过：${escHtml(p)}</li>`).join("")}</ul>
+      `;
+      $("#btn-copy-deploy").disabled = false;
+      playTone("chime");
+    } catch (err) {
+      $("#dep-result").innerHTML = `<div style="color:#FCA5A5">体检失败：${escHtml(err.message)}</div>`;
+    }
+  }
+
+  // -------------------------------------------------------------------------
+  // Tab 5: Git 风水 & 十二时辰择吉 / 测名
   // -------------------------------------------------------------------------
   async function scanFengShui() {
     const repoPath = $("#fs-path").value.trim() || ".";
@@ -651,17 +750,22 @@
     cyber_git_fengshui: { repo_path: "." },
     cyber_auspicious_moment: { action: "上线发版", identifier: "tmpDataFinal2" },
     cyber_talisman_draw: { wish: "镇压Bug", keeper: "赛博道友", comment_style: "python" },
+    cyber_bug_exorcism: { error_message: "torch.OutOfMemoryError: CUDA out of memory" },
+    cyber_deploy_check: { service_name: "DemoSvc", repo_path: "." },
   };
 
   function populateMcpLab() {
     const sel = $("#mcp-method-select");
     const tools = (state.status && state.status.mcp_tools) || [];
+    const prompts = (state.status && state.status.mcp_prompts) || [];
     const options = [
-      { value: "tools/list", label: "tools/list（列出全部 6 个工具）" },
-      { value: "resources/list", label: "resources/list（列出 3 个资源）" },
-      { value: "prompts/list", label: "prompts/list（列出 3 个提示模板）" },
+      { value: "tools/list", label: `tools/list（列出全部 ${tools.length} 个工具）` },
+      { value: "resources/list", label: "resources/list（列出 4 个资源）" },
+      { value: "prompts/list", label: `prompts/list（列出 ${prompts.length} 个提示模板）` },
       { value: "resources/read|almanac://telemetry/live", label: "resources/read → 实时硬件天象" },
+      { value: "resources/read|almanac://system/diagnostics", label: "resources/read → 服务诊断信息" },
       ...tools.map((t) => ({ value: `tool|${t.name}`, label: `tools/call → ${t.name}` })),
+      ...prompts.map((p) => ({ value: `prompt|${p.name}`, label: `prompts/get → ${p.name}` })),
     ];
     sel.innerHTML = options.map((o) => `<option value="${escHtml(o.value)}">${escHtml(o.label)}</option>`).join("");
     sel.addEventListener("change", syncLabArgsTemplate);
@@ -673,15 +777,45 @@
     if (v.startsWith("tool|")) {
       const name = v.slice(5);
       const args = { ...(DEFAULT_TOOL_ARGS[name] || {}) };
-      if (name === "cyber_git_fengshui" && state.status && state.status.default_repo_path) {
+      if ((name === "cyber_git_fengshui" || name === "cyber_deploy_check") && state.status && state.status.default_repo_path) {
         args.repo_path = state.status.default_repo_path;
       }
       $("#mcp-args-input").value = JSON.stringify(args, null, 2);
     } else if (v.startsWith("resources/read|")) {
       $("#mcp-args-input").value = JSON.stringify({ uri: v.split("|")[1] }, null, 2);
+    } else if (v.startsWith("prompt|")) {
+      const pname = v.slice(7);
+      const sample = pname === "pre-deploy-ritual"
+        ? { service_name: "DemoSvc" }
+        : pname === "bug-stacktrace-exorcism"
+        ? { error_message: "KeyError: 'user_id'" }
+        : pname === "rubber-duck-exorcism"
+        ? { symptom: "重启就好，一上线又崩" }
+        : { focus: "通用编码" };
+      $("#mcp-args-input").value = JSON.stringify(sample, null, 2);
     } else {
       $("#mcp-args-input").value = "{}";
     }
+  }
+
+  function renderMcpResp() {
+    const resp = state.lastMcpResp;
+    if (!resp) return;
+    if (state.mcpViewMode === "pretty" && resp.result) {
+      if (Array.isArray(resp.result.content) && resp.result.content[0] && resp.result.content[0].text) {
+        $("#mcp-resp-out").textContent = resp.result.content[0].text;
+        return;
+      }
+      if (Array.isArray(resp.result.contents) && resp.result.contents[0] && resp.result.contents[0].text) {
+        $("#mcp-resp-out").textContent = resp.result.contents[0].text;
+        return;
+      }
+      if (Array.isArray(resp.result.messages) && resp.result.messages[0] && resp.result.messages[0].content) {
+        $("#mcp-resp-out").textContent = resp.result.messages[0].content.text;
+        return;
+      }
+    }
+    $("#mcp-resp-out").textContent = JSON.stringify(resp, null, 2);
   }
 
   async function runMcpLab() {
@@ -701,6 +835,9 @@
     } else if (v.startsWith("resources/read|")) {
       method = "resources/read";
       params = parsedArgs.uri ? parsedArgs : { uri: v.split("|")[1] };
+    } else if (v.startsWith("prompt|")) {
+      method = "prompts/get";
+      params = { name: v.slice(7), arguments: parsedArgs };
     }
 
     try {
@@ -710,7 +847,24 @@
       });
       $("#mcp-elapsed").textContent = `${res.elapsed_ms} ms`;
       $("#mcp-req-out").textContent = JSON.stringify(res.request_rpc, null, 2);
-      $("#mcp-resp-out").textContent = JSON.stringify(res.response_rpc, null, 2);
+      state.lastMcpResp = res.response_rpc;
+      renderMcpResp();
+
+      const label = v.includes("|") ? v.split("|")[1] : v;
+      state.mcpHistory = [{ label, ms: res.elapsed_ms, req: res.request_rpc, resp: res.response_rpc }, ...state.mcpHistory.filter((h) => h.label !== label)].slice(0, 5);
+      const hr = $("#mcp-history-row");
+      if (hr) {
+        hr.innerHTML = state.mcpHistory.map((h, i) => `<button class="hist-pill" data-idx="${i}">${escHtml(h.label)} (${h.ms}ms)</button>`).join("");
+        hr.querySelectorAll(".hist-pill").forEach((b) => {
+          b.addEventListener("click", () => {
+            const item = state.mcpHistory[Number(b.dataset.idx)];
+            $("#mcp-req-out").textContent = JSON.stringify(item.req, null, 2);
+            state.lastMcpResp = item.resp;
+            $("#mcp-elapsed").textContent = `${item.ms} ms`;
+            renderMcpResp();
+          });
+        });
+      }
       playTone("chime");
     } catch (err) {
       showToast(`MCP 调用失败：${err.message}`, 3200);
@@ -734,12 +888,17 @@
     const hex = state.hexagram;
     const theme = ($("#poster-theme") && $("#poster-theme").value) || "obsidian";
     const isRed = theme === "cinnabar";
+    const isJade = theme === "jade";
 
     const grad = ctx.createLinearGradient(0, 0, 0, H);
     if (isRed) {
       grad.addColorStop(0, "#2B0808");
       grad.addColorStop(0.5, "#3F0D0D");
       grad.addColorStop(1, "#180404");
+    } else if (isJade) {
+      grad.addColorStop(0, "#052229");
+      grad.addColorStop(0.5, "#0B323A");
+      grad.addColorStop(1, "#04161A");
     } else {
       grad.addColorStop(0, "#0A1020");
       grad.addColorStop(0.5, "#111A2E");
@@ -749,20 +908,21 @@
     ctx.fillRect(0, 0, W, H);
 
     // 双金框
-    ctx.strokeStyle = isRed ? "#FBBF24" : "#F59E0B";
+    ctx.strokeStyle = isJade ? "#2DD4BF" : isRed ? "#FBBF24" : "#F59E0B";
     ctx.lineWidth = 6;
     ctx.strokeRect(38, 38, W - 76, H - 76);
-    ctx.strokeStyle = "rgba(253,230,138,0.45)";
+    ctx.strokeStyle = isJade ? "rgba(153,246,228,0.45)" : "rgba(253,230,138,0.45)";
     ctx.lineWidth = 2;
     ctx.strokeRect(56, 56, W - 112, H - 112);
 
-    ctx.fillStyle = "#FDE68A";
+    ctx.fillStyle = isJade ? "#CCFBF1" : "#FDE68A";
     ctx.textAlign = "center";
     ctx.font = "bold 52px STKaiti, KaiTi, serif";
     ctx.fillText("赛博赛半仙 · 太虚代码黄历", W / 2, 148);
 
-    const gzText = alm ? `${alm.date} · ${alm.ganzhi.full_bazi} · ${alm.ganzhi.shichen_name}` : new Date().toLocaleDateString("zh-CN");
-    ctx.fillStyle = isRed ? "#FED7AA" : "#67E8F9";
+    const stLabel = alm && alm.ganzhi && alm.ganzhi.solar_term ? ` · ${alm.ganzhi.solar_term.current}` : "";
+    const gzText = alm ? `${alm.date} · ${alm.ganzhi.full_bazi}${stLabel}` : new Date().toLocaleDateString("zh-CN");
+    ctx.fillStyle = isJade ? "#5EEAD4" : isRed ? "#FED7AA" : "#67E8F9";
     ctx.font = "28px monospace";
     ctx.fillText(gzText, W / 2, 206);
 
@@ -918,10 +1078,14 @@
       ctx.fillText("急急如律令 · BUG 退散", W / 2, 1146);
     }
 
+    const sig = ($("#poster-signature") && $("#poster-signature").value.trim()) || "";
     ctx.textAlign = "center";
-    ctx.fillStyle = "#94A3B8";
+    ctx.fillStyle = isJade ? "#99F6E4" : "#94A3B8";
     ctx.font = "22px monospace";
-    ctx.fillText("Powered by Cyber Code Almanac MCP v2.1 · Zero-Dep Local Server", W / 2, 1344);
+    const footerTxt = sig
+      ? `奉符署名：${sig}  |  Cyber Code Almanac MCP v3.0`
+      : "Powered by Cyber Code Almanac MCP v3.0 · Zero-Dep Local Server";
+    ctx.fillText(footerTxt, W / 2, 1344);
   }
 
   function copyText(txt, msg = "已复制到剪贴板") {
@@ -994,6 +1158,24 @@
     $("#btn-knock-fish").addEventListener("keydown", (e) => {
       if (e.code === "Space" || e.code === "Enter") { e.preventDefault(); knockFish(); }
     });
+    $("#btn-auto-chant").addEventListener("click", () => {
+      const btn = $("#btn-auto-chant");
+      if (state.chantTimer) {
+        clearInterval(state.chantTimer);
+        state.chantTimer = null;
+        btn.textContent = "自动念经";
+        btn.classList.remove("active-pill");
+        btn.setAttribute("aria-pressed", "false");
+        showToast("已停止自动念经");
+      } else {
+        knockFish();
+        state.chantTimer = setInterval(knockFish, 1000);
+        btn.textContent = "停止念经";
+        btn.classList.add("active-pill");
+        btn.setAttribute("aria-pressed", "true");
+        showToast("已开启自动念经（每秒 +1 功德）");
+      }
+    });
 
     // 输入框回车直达
     $("#hex-question").addEventListener("keydown", (e) => { if (e.key === "Enter") runDivine(null); });
@@ -1041,6 +1223,17 @@
     $("#btn-interpret-answer").addEventListener("click", () => {
       if (state.answer) runInterpret("answer_book", "#interpret-output-answer", state.answer, state.answer.question);
     });
+    $("#btn-run-exorcism").addEventListener("click", runExorcism);
+    $("#btn-interpret-exorcism").addEventListener("click", () => {
+      if (state.exorcism) runInterpret("bug_exorcism", "#interpret-output-exorcism", state.exorcism, state.exorcism.error_preview);
+    });
+    $("#btn-copy-exorcism").addEventListener("click", () => {
+      if (state.exorcism) copyText(state.exorcism.markdown, "已复制驱邪诊断 Markdown");
+    });
+    $("#btn-run-deploy").addEventListener("click", runDeployCheck);
+    $("#btn-copy-deploy").addEventListener("click", () => {
+      if (state.deployCheck) copyText(state.deployCheck.markdown, "已复制发版体检报告");
+    });
     $("#btn-scan-fs").addEventListener("click", scanFengShui);
     $("#btn-calc-aus").addEventListener("click", calcAuspicious);
     $("#btn-draw-talisman").addEventListener("click", () => drawTalisman(false));
@@ -1049,7 +1242,12 @@
     });
 
     $("#btn-run-mcp").addEventListener("click", runMcpLab);
-    $("#btn-copy-mcp-resp").addEventListener("click", () => copyText($("#mcp-resp-out").textContent, "已复制 MCP 响应 JSON"));
+    $("#btn-copy-mcp-resp").addEventListener("click", () => copyText($("#mcp-resp-out").textContent, "已复制 MCP 响应"));
+    $$("#mcp-view-tabs .cfg-tab").forEach((b) => b.addEventListener("click", () => {
+      state.mcpViewMode = b.dataset.view;
+      $$("#mcp-view-tabs .cfg-tab").forEach((x) => x.classList.toggle("active", x.dataset.view === state.mcpViewMode));
+      renderMcpResp();
+    }));
 
     $$("#quick-cfg-tabs .cfg-tab").forEach((b) => b.addEventListener("click", () => {
       state.quickCfgKey = b.dataset.cfg;
@@ -1129,6 +1327,7 @@
 
     $("#btn-open-poster").addEventListener("click", () => { drawPoster(); openModal("modal-poster"); });
     $("#poster-theme").addEventListener("change", drawPoster);
+    $("#poster-signature").addEventListener("input", drawPoster);
     $("#btn-regen-poster").addEventListener("click", drawPoster);
 
     // 64 卦全索引宝典（直接通过真实 MCP resources/read 拉取）
@@ -1225,6 +1424,14 @@
       ).join("");
       $$("#hex-presets .preset-chip").forEach((b) => b.addEventListener("click", () => {
         $("#hex-question").value = b.textContent;
+      }));
+
+      $("#bug-presets").innerHTML = (st.bug_presets || []).map((bp) =>
+        `<button class="preset-chip" data-err="${escHtml(bp.error)}">${escHtml(bp.label)}</button>`
+      ).join("");
+      $$("#bug-presets .preset-chip").forEach((b) => b.addEventListener("click", () => {
+        $("#exo-input").value = b.dataset.err;
+        runExorcism();
       }));
 
       $("#ans-chapter").innerHTML = `<option value="all">全部 128 签</option>` +

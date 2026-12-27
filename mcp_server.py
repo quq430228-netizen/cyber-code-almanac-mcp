@@ -25,7 +25,7 @@ if str(SCRIPT_DIR) not in sys.path:
 import almanac_engine as ae  # noqa: E402
 
 SERVER_NAME = "cyber-code-almanac"
-SERVER_VERSION = "2.1.0"
+SERVER_VERSION = "3.0.0"
 
 
 def log_err(msg: str) -> None:
@@ -42,6 +42,8 @@ def format_almanac_md(data: dict[str, Any]) -> str:
     wx = gz["silicon_wuxing"]
     tel = data["telemetry"]
     sky = tel["sky_phenomenon"]
+    st = gz.get("solar_term") or {}
+    st_txt = f" ｜ **节气**：{st.get('summary')}" if st.get("summary") else ""
 
     yi_lines = "\n".join(f"- **宜 · {it['title']}**：{it['reason']}（{it['source']}）" for it in data["yi_list"])
     ji_lines = "\n".join(f"- **忌 · {it['title']}**：{it['reason']}（{it['source']}）" for it in data["ji_list"])
@@ -49,7 +51,7 @@ def format_almanac_md(data: dict[str, Any]) -> str:
 
     return (
         f"# 📅 赛博代码黄历 · {data['date']}（{data['weekday_cn']}）\n"
-        f"> **干支**：{gz['full_bazi']} ｜ **时辰**：{gz['shichen_name']}（{gz['shichen_alias']} {gz['shichen_range']}）\n"
+        f"> **干支**：{gz['full_bazi']} ｜ **时辰**：{gz['shichen_name']}（{gz['shichen_alias']} {gz['shichen_range']}）{st_txt}\n"
         f"> **天象**：{sky['title']} — {sky['summary']}\n"
         f"> **实时采样**（来源 `{tel['telemetry_source']}`）：CPU `{tel['cpu_percent']}%` · RAM `{tel['memory_percent']}%` ({tel['memory_used_gb']}/{tel['memory_total_gb']} GB) · 磁盘 `{tel['disk_percent']}%` · 进程 `{tel['process_count']}` · 已开机 `{tel['uptime_hours']}h`\n\n"
         f"## 签运评级：**{data['fortune_level']}**（{data['fortune_score']} / 100）\n"
@@ -179,14 +181,56 @@ def format_talisman_md(data: dict[str, Any]) -> str:
     )
 
 
+def format_bug_exorcism_md(data: dict[str, Any]) -> str:
+    if not data.get("ok"):
+        return f"# ❌ 驱邪诊断失败\n- 原因：{data.get('error')}\n"
+    steps = "\n".join(f"{i+1}. {s}" for i, s in enumerate(data["debug_steps"]))
+    return (
+        f"# ⚔️ 赛博报错驱邪 · {data['demon_name']}\n"
+        f"- **分类**：{data['category']} ｜ **煞气评级**：**{data['severity']}** ｜ **语言推测**：`{data['language_detected']}`\n"
+        f"- **命中指纹**：`{data['matched_pattern']}`\n"
+        f"- **硬件关联**：{data['hardware_correlation']}\n\n"
+        f"### 病根直指\n{data['root_cause_hint']}\n\n"
+        f"### 三步破局清单\n{steps}\n\n"
+        f"> **镇心咒**：*{data['calming_mantra']}*\n"
+    )
+
+
+def format_deploy_check_md(data: dict[str, Any]) -> str:
+    icon = {"GO": "🟢", "CAUTION": "🟡", "HOLD": "🔴"}.get(data["verdict_code"], "⚪")
+    blk = "\n".join(f"- ⛔ {b}" for b in data["blockers"]) or "- 无硬阻塞项"
+    wrn = "\n".join(f"- ⚠️ {w}" for w in data["warnings"]) or "- 无预警项"
+    okp = "\n".join(f"- ✅ {p}" for p in data["passed_checks"]) or "- 暂无"
+    hx = data["hexagram_summary"]
+    return (
+        f"# {icon} 发版红绿灯体检 · {data['service_name']}\n"
+        f"- **综合结论**：**{data['verdict_label']}**（`{data['readiness_score']}/100`）\n"
+        f"- **目录**：`{data['repo_path']}` ｜ **最佳窗口**：{data['best_window']['shichen']}（{data['best_window']['range']}）\n"
+        f"- **卦象参考**：第 {hx['number']} 卦「{hx['name']}」（{hx['grade']}）— {hx['action_guide']}\n\n"
+        f"### 硬阻塞（Blockers）\n{blk}\n\n"
+        f"### 风险提醒（Warnings）\n{wrn}\n\n"
+        f"### 已通过项（Passed）\n{okp}\n"
+    )
+
+
 # ---------------------------------------------------------------------------
 # MCP Tools / Resources / Prompts 元数据定义
 # ---------------------------------------------------------------------------
 
+def _ro_ann(idempotent: bool = False) -> dict[str, bool]:
+    return {
+        "readOnlyHint": True,
+        "destructiveHint": False,
+        "idempotentHint": idempotent,
+        "openWorldHint": False,
+    }
+
+
 TOOLS: list[dict[str, Any]] = [
     {
         "name": "cyber_almanac_today",
-        "description": "读取本机真实 CPU、内存、磁盘、运行时间与进程数作为“赛博天象”，结合儒略日干支历法与硅基五行，生成今日程序员代码黄历（宜忌、运势分、幸运技术、吉位与定场诗）。",
+        "description": "读取本机真实 CPU、内存、磁盘、运行时间与进程数作为“赛博天象”，结合儒略日干支历法、二十四节气与硅基五行，生成今日程序员代码黄历（宜忌、运势分、幸运技术、吉位与定场诗）。",
+        "annotations": _ro_ann(False),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -208,6 +252,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "cyber_divine_hexagram",
         "description": "使用传统三枚铜钱金钱课（融合本机实时硬件熵），为你的编程难题、上线决策或 Bug 排查起出完整周易六十四卦（含本卦、动爻、变卦、赛博卦辞与行动建议）。",
+        "annotations": _ro_ann(False),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -230,6 +275,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "cyber_book_of_answers",
         "description": "翻阅内置 128 签《赛博答案之书》（涵盖决断卷、Debug玄学卷、架构禅机卷、护体上岸卷、摸鱼哲学卷），返回带硬件实时共鸣度的神谕签文。",
+        "annotations": _ro_ann(False),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -251,6 +297,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "cyber_git_fengshui",
         "description": "真实扫描指定目录的 Git 状态（分支、冲突、未提交变动、近 20 次提交的深夜/救火占比）或非 Git 目录文件结构，诊断仓库风水吉分与代码怨气值。",
+        "annotations": _ro_ann(True),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -266,6 +313,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "cyber_auspicious_moment",
         "description": "测算未来 24 小时十二时辰对特定工程动作的吉凶分数矩阵，并可选对变量/函数/分支/项目名进行赛博五格测吉与命名规范诊断。",
+        "annotations": _ro_ann(True),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -287,6 +335,7 @@ TOOLS: list[dict[str, Any]] = [
     {
         "name": "cyber_talisman_draw",
         "description": "绘制一张可粘贴进源码注释的赛博镇宅电子灵符（ASCII 框线符 + 实时天象印玺编号），支持 6 大心愿主题与 Python/JS/C/纯文本注释风格。",
+        "annotations": _ro_ann(True),
         "inputSchema": {
             "type": "object",
             "properties": {
@@ -306,6 +355,48 @@ TOOLS: list[dict[str, Any]] = [
                     "description": "注释风格：python / js / block / plain",
                     "enum": ["python", "js", "block", "plain"],
                     "default": "python",
+                },
+            },
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "cyber_bug_exorcism",
+        "description": "识别并驱除 16 类常见开发报错/异常栈（OOM、端口占用、GBK乱码、空指针、CORS、缺包、死递归、并发锁死、Git冲突等），结合本机实时硬件状态给出三步排查清单与镇心咒。",
+        "annotations": _ro_ann(True),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "error_message": {
+                    "type": "string",
+                    "description": "报错文本或异常堆栈片段。",
+                },
+                "language": {
+                    "type": "string",
+                    "description": "可选语言提示（默认 auto 自动识别）。",
+                    "default": "auto",
+                },
+            },
+            "required": ["error_message"],
+            "additionalProperties": False,
+        },
+    },
+    {
+        "name": "cyber_deploy_check",
+        "description": "一键发版红绿灯综合体检：融合真实 Git 仓库冲突/未提交检查、实时 CPU/内存/磁盘、周五/时辰择吉与六爻卦象，输出 GO / CAUTION / HOLD 结论与发版护体符。",
+        "annotations": _ro_ann(False),
+        "inputSchema": {
+            "type": "object",
+            "properties": {
+                "service_name": {
+                    "type": "string",
+                    "description": "待发版的服务或项目名。",
+                    "default": "当前项目",
+                },
+                "repo_path": {
+                    "type": "string",
+                    "description": "目标仓库目录路径，默认 '.'。",
+                    "default": ".",
                 },
             },
             "additionalProperties": False,
@@ -332,6 +423,12 @@ RESOURCES: list[dict[str, Any]] = [
         "description": "完整 64 卦文王卦序、符号、传统要义与赛博代码释义。",
         "mimeType": "application/json",
     },
+    {
+        "uri": "almanac://system/diagnostics",
+        "name": "MCP 服务自检与运行诊断 JSON",
+        "description": "返回服务版本、工具/资源/提示数量、采集源与环境摘要。",
+        "mimeType": "application/json",
+    },
 ]
 
 PROMPTS: list[dict[str, Any]] = [
@@ -354,6 +451,13 @@ PROMPTS: list[dict[str, Any]] = [
         "description": "被诡异 Bug 折磨时调用的“赛博橡皮鸭驱邪法事”，先给心理缓冲再按工程规律定位根因。",
         "arguments": [
             {"name": "symptom", "description": "Bug 的简短症状描述", "required": True},
+        ],
+    },
+    {
+        "name": "bug-stacktrace-exorcism",
+        "description": "粘贴真实报错栈，调用 16 类驱邪诊断与镇宅符，生成精确排查路线。",
+        "arguments": [
+            {"name": "error_message", "description": "报错文本或异常栈", "required": True},
         ],
     },
 ]
@@ -412,6 +516,26 @@ def _execute_tool(name: str, args: dict[str, Any]) -> dict[str, Any]:
             comment_style=str(args.get("comment_style", "python")),
         )
         text = format_talisman_md(data)
+    elif name == "cyber_bug_exorcism":
+        err_msg = str(args.get("error_message", "")).strip()
+        if not err_msg:
+            return {
+                "content": [{"type": "text", "text": "参数错误：error_message 不能为空，请粘贴报错文本或异常栈。"}],
+                "isError": True,
+            }
+        data = ae.exorcise_bug_stacktrace(
+            error_message=err_msg,
+            language=str(args.get("language", "auto")),
+        )
+        text = format_bug_exorcism_md(data)
+        if not data.get("ok"):
+            return {"content": [{"type": "text", "text": text}], "structuredContent": data, "isError": True}
+    elif name == "cyber_deploy_check":
+        data = ae.evaluate_deploy_readiness(
+            service_name=str(args.get("service_name", "当前项目")),
+            repo_path=str(args.get("repo_path", ".")),
+        )
+        text = format_deploy_check_md(data)
     else:
         return {
             "content": [{"type": "text", "text": f"未知工具：{name}。可用工具：{[t['name'] for t in TOOLS]}"}],
@@ -451,6 +575,29 @@ def _read_resource(uri: str) -> dict[str, Any]:
                 "uri": uri,
                 "mimeType": "application/json",
                 "text": json.dumps(idx, ensure_ascii=False, indent=2),
+            }]
+        }
+    if uri == "almanac://system/diagnostics":
+        tel = ae.collect_telemetry()
+        diag = {
+            "server_name": SERVER_NAME,
+            "version": SERVER_VERSION,
+            "tools_count": len(TOOLS),
+            "resources_count": len(RESOURCES),
+            "prompts_count": len(PROMPTS),
+            "hexagrams_count": len(ae.HEXAGRAMS_64),
+            "answer_book_entries": len(ae.ANSWER_BOOK_ENTRIES),
+            "almanac_activities": len(ae.ALMANAC_ACTIVITIES),
+            "bug_demon_rules": len(ae.BUG_DEMON_RULES),
+            "telemetry_source": tel["telemetry_source"],
+            "python_version": tel["python_version"],
+            "os_summary": tel["os_summary"],
+        }
+        return {
+            "contents": [{
+                "uri": uri,
+                "mimeType": "application/json",
+                "text": json.dumps(diag, ensure_ascii=False, indent=2),
             }]
         }
     raise KeyError(f"Resource not found: {uri}")
@@ -501,6 +648,21 @@ def _get_prompt(name: str, args: dict[str, Any]) -> dict[str, Any]:
                         f"我被这个 Bug 折磨疯了：{symptom}。"
                         "请先调用 `cyber_book_of_answers`（category='Debug玄学卷'）和 `cyber_talisman_draw`（wish='镇压Bug'）安抚一下道心，"
                         "然后切换回严谨工程师视角，给我 3 条最有可能的排查步骤（从成本最低的开始）。"
+                    ),
+                },
+            }],
+        }
+    if name == "bug-stacktrace-exorcism":
+        err_msg = str(args.get("error_message") or "Unknown error")
+        return {
+            "description": "报错堆栈驱邪诊断",
+            "messages": [{
+                "role": "user",
+                "content": {
+                    "type": "text",
+                    "text": (
+                        f"请调用 `cyber_bug_exorcism` 分析以下真实报错并附上一张 `cyber_talisman_draw`（wish='镇压Bug'）注释符，"
+                        f"随后按步骤给出最小修复方案：\n\n{err_msg}"
                     ),
                 },
             }],
@@ -664,6 +826,8 @@ def run_self_test() -> int:
         ("cyber_git_fengshui", {"repo_path": str(SCRIPT_DIR)}),
         ("cyber_auspicious_moment", {"action": "上线发版", "identifier": "tmpDataFinal2"}),
         ("cyber_talisman_draw", {"wish": "镇压Bug", "keeper": "道友"}),
+        ("cyber_bug_exorcism", {"error_message": "torch.OutOfMemoryError: CUDA out of memory"}),
+        ("cyber_deploy_check", {"service_name": "SelfTestSvc", "repo_path": str(SCRIPT_DIR)}),
     ]
     for name, args in checks:
         res = dispatch_rpc({"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": name, "arguments": args}})

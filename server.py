@@ -33,7 +33,7 @@ import almanac_engine as ae  # noqa: E402
 import install_mcp  # noqa: E402
 import mcp_server  # noqa: E402
 
-VERSION = "2.1.0"
+VERSION = "3.0.0"
 DEFAULT_PORT = 8792
 BRIDGE_HUB_URL = os.environ.get("GEMINI_BRIDGE_HUB_URL", "http://127.0.0.1:18765")
 BRIDGE_HUB_SCRIPT = Path(
@@ -241,6 +241,25 @@ def _offline_interpret(master: dict[str, Any], topic_type: str, question: str, c
             f"【破局锦囊】\n" + "\n".join(f"• {a}" for a in advice[:3]) + f"\n• {master['name']}叮嘱：{quip}"
         )
 
+    if topic_type == "bug_exorcism" and ctx.get("demon_name"):
+        steps = ctx.get("debug_steps") or ["搭建最小复现再定位。"]
+        return (
+            f"【天机直断】{master['name']}一剑识破：作祟之物乃【{ctx['demon_name']}】（{ctx.get('severity', '中危黄煞')} · {ctx.get('category', '未知')}）。\n\n"
+            f"【象数拆解】命中指纹 `{ctx.get('matched_pattern', '—')}`，推测语言 `{ctx.get('language_detected', 'general')}`。{ctx.get('root_cause_hint', '')} {ctx.get('hardware_correlation', '')}\n\n"
+            f"【破局锦囊】\n" + "\n".join(f"{i+1}. {s}" for i, s in enumerate(steps[:3])) + f"\n• 镇心咒：{ctx.get('calming_mantra', quip)}"
+        )
+
+    if topic_type == "deploy_check" and ctx.get("verdict_label"):
+        blk = ctx.get("blockers") or []
+        wrn = ctx.get("warnings") or []
+        hx = ctx.get("hexagram_summary") or {}
+        tips = (blk + wrn)[:3] or ["当前各项体检平稳，建议保持小步灰度发布并盯紧监控。"]
+        return (
+            f"【天机直断】{master['name']}复核「{ctx.get('service_name', '当前项目')}」发版体检：{ctx['verdict_label']}（{ctx.get('readiness_score', '—')}/100）。\n\n"
+            f"【象数拆解】硬件 CPU {cpu}% / RAM {mem}%；硬阻塞 {len(blk)} 项、风险提醒 {len(wrn)} 项；辅卦为「{hx.get('name', '—')}」（{hx.get('grade', '—')}）。\n\n"
+            f"【破局锦囊】\n" + "\n".join(f"• {t}" for t in tips) + f"\n• {master['name']}叮嘱：{quip}"
+        )
+
     # 默认每日黄历深度批命
     fortune = ctx.get("fortune_level", "中吉")
     yi_top = (ctx.get("yi_list") or [{"title": "小步提交"}])[0]["title"]
@@ -332,8 +351,10 @@ class CyberAlmanacHandler(BaseHTTPRequestHandler):
     protocol_version = "HTTP/1.1"
 
     def log_message(self, format: str, *args: Any) -> None:
-        # 避免打印任何请求体/敏感头信息，仅保留精简访问日志
-        sys.stderr.write(f"[http] {self.command} {self.path.split('?', 1)[0]}\n")
+        # 避免打印任何请求体/敏感头信息，兼容 parse_request 失败时无 path 属性的情况
+        cmd = getattr(self, "command", "-") or "-"
+        raw_path = getattr(self, "path", "-") or "-"
+        sys.stderr.write(f"[http] {cmd} {raw_path.split('?', 1)[0]}\n")
 
     def _send_json(self, code: int, obj: Any) -> None:
         raw = json.dumps(obj, ensure_ascii=False).encode("utf-8")
@@ -402,6 +423,7 @@ class CyberAlmanacHandler(BaseHTTPRequestHandler):
                 "answer_chapters": list(ae._ANSWER_CHAPTERS.keys()),
                 "action_options": list(ae.ACTION_PROFILES.keys()),
                 "talisman_wishes": list(ae.TALISMAN_THEMES.keys()),
+                "bug_presets": ae.BUG_PRESET_SAMPLES,
                 "mcp_tools": mcp_server.TOOLS,
                 "mcp_resources": mcp_server.RESOURCES,
                 "mcp_prompts": mcp_server.PROMPTS,
@@ -535,6 +557,31 @@ class CyberAlmanacHandler(BaseHTTPRequestHandler):
                 comment_style=str(body.get("comment_style") or "python"),
             )
             data["ok"] = True
+            self._send_json(200, data)
+            return
+
+        if path == "/api/exorcise":
+            err_msg = str(body.get("error_message") or "").strip()
+            if not err_msg:
+                self._send_json(400, {"ok": False, "error": "请先粘贴一段报错信息或异常栈文本。"})
+                return
+            data = ae.exorcise_bug_stacktrace(
+                error_message=err_msg,
+                language=str(body.get("language") or "auto"),
+            )
+            master = MASTERS_BY_ID.get(str(body.get("master_id") or "xuanwei"), MASTERS[0])
+            data["master_comment"] = _offline_interpret(master, "bug_exorcism", err_msg[:80], data)
+            data["markdown"] = mcp_server.format_bug_exorcism_md(data)
+            self._send_json(200, data)
+            return
+
+        if path == "/api/deploy_check":
+            svc = str(body.get("service_name") or "当前项目").strip() or "当前项目"
+            repo_path = str(body.get("repo_path") or str(BASE_DIR))
+            data = ae.evaluate_deploy_readiness(service_name=svc, repo_path=repo_path)
+            master = MASTERS_BY_ID.get(str(body.get("master_id") or "xuanwei"), MASTERS[0])
+            data["master_comment"] = _offline_interpret(master, "deploy_check", svc, data)
+            data["markdown"] = mcp_server.format_deploy_check_md(data)
             self._send_json(200, data)
             return
 

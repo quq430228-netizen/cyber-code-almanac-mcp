@@ -1,8 +1,10 @@
-# 🧰 赛博赛半仙 · 太虚代码黄历 MCP 外挂 v2.1
+# 🧰 赛博赛半仙 · 太虚代码黄历 MCP 外挂 v3.0
 
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue?logo=python)](https://www.python.org/)
 [![Dependencies](https://img.shields.io/badge/Dependencies-Zero%20Mandatory-22C55E)](#)
 [![MCP](https://img.shields.io/badge/MCP-Stdio%20%2B%20Streamable%20HTTP-F59E0B)](#)
+[![CI](https://img.shields.io/badge/CI-GitHub%20Actions-2088FF?logo=githubactions)](.github/workflows/ci.yml)
+[![License](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
 [![VRAM](https://img.shields.io/badge/Local%20VRAM-0%20MB-06B6D4)](#)
 
 给你的 AI 装一个**真正读取本机硬件天象与 Git 仓库状态**的赛博玄学 MCP 外挂！  
@@ -16,15 +18,16 @@
 - **双协议标准 MCP 服务**：
   - **Stdio**：自动兼容换行分隔 NDJSON 与 `Content-Length` 两种帧格式；
   - **Streamable HTTP**：`server.py` 直接内置 `POST /mcp` 端点。
-- **6 个 MCP Tools + 3 个 Resources + 3 个 Prompts**（全套真数据驱动，不造假）。
-- **四位动态 SVG 坐堂半仙 + 五合一网页天机坛**：
-  1. `今日黄历`：精确儒略日干支（年/月/日/时柱 + 十二时辰）、硅基五行雷达图、44 条编程宜忌库（叠加热核/内存/周五发版动态修正）。
-  2. `六爻摇卦`：完整 **64 卦（文王卦序 #1–#64）** 金钱课三枚铜钱，支持逐爻手摇与一键成卦（含本卦、动爻、变卦与三步工程行动指南）。
-  3. `答案之书`：128 签赛博秘卷（决断 / Debug玄学 / 架构禅机 / 护体上岸 / 摸鱼哲学五大卷），融合实时硬件共鸣度。
-  4. `风水 & 择吉`：真实扫描目标目录 `git status` / `git log`（非 Git 目录诚实扫描文件结构，绝不编造提交记录）+ 十二时辰择吉矩阵 + 变量/项目名赛博五格测吉。
-  5. `请镇宅符`：6 大心愿主题，同时输出高颜值 SVG 电子灵符与可直接粘贴进源码注释的 ASCII 框线符（支持 Python `#` / JS `//` / C `/* */` / 纯文本）。
-- **右栏 MCP 实时演练台**：在网页端直接发送真实 JSON-RPC 2.0 请求，实时查看耗时 ms 与完整回包。
-- **赛博电子木鱼 & 高清海报**：`Web Audio API` 合成木鱼/铜钱/钟磬音，可生成 `1080×1440` PNG 镇宅海报并本地保存最近 40 条卦档。
+- **8 个 MCP Tools + 4 个 Resources + 4 个 Prompts**（全套含 MCP Tool `annotations` 只读声明，真数据驱动不造假）。
+- **四位动态 SVG 坐堂半仙 + 六合一网页天机坛**：
+  1. `今日黄历`：精确儒略日干支 + **二十四节气倒计时**、硅基五行雷达图、Top 3 真实内存进程条（仅名与 MB，不读命令行）、44 条编程宜忌库（叠加热核/内存/周五发版动态修正）。
+  2. `六爻摇卦`：完整 **64 卦（文王卦序 #1–#64）** 金钱课三枚铜钱 + **64 卦全索引速查宝典**（支持关键词与吉凶筛选）。
+  3. `报错驱邪`：**16 类真实报错妖魔诊断**（显存 OOM / 端口占用 / GBK 乱码 / 空指针 / CORS / 死递归 / 并发锁死 / Git 冲突等），关联实时硬件负载并给出三步破局清单与镇心咒。
+  4. `答案之书`：128 签赛博秘卷（5 大章节）+ 硬件共鸣度 + **请半仙深度解签**。
+  5. `风水 & 发版`：**一键发版红绿灯体检（GO / CAUTION / HOLD）** + 真实 Git 仓库风水堪舆 + 十二时辰择吉矩阵 + 变量/项目名赛博五格测吉。
+  6. `请镇宅符`：6 大心愿主题，同时输出高颜值 SVG 电子灵符与零歧义纯等宽 ASCII 源码注释符。
+- **右栏 MCP 实时演练台 v3.0**：支持 `tools/call`、`resources/read`、`prompts/get`，提供 **格式化预览 / 原始 JSON-RPC** 双视图切换与最近 5 次调用历史回放。
+- **赛博电子木鱼 & 三主题典藏海报**：连击徽章 + **自动念经**模式；`1080×1440` PNG 海报支持 **玄金太虚 / 朱砂敕令 / 青玉灵枢** 三主题、自定义署名、迷你五行雷达与矢量六爻卦象。
 
 ---
 
@@ -111,21 +114,23 @@ python mcp_server.py --self-test
 
 ## 🧰 MCP 能力一览
 
-### 6 个 Tools
+### 8 个 Tools（均附带 MCP `annotations` 只读标记）
 
 | 工具名 | 参数 | 说明 |
 | :--- | :--- | :--- |
-| `cyber_almanac_today` | `focus?`, `date_override?` | 读取本机真实硬件天象与干支，推演今日代码宜忌与五行 |
+| `cyber_almanac_today` | `focus?`, `date_override?` | 读取本机真实硬件天象、干支与二十四节气，推演今日代码宜忌 |
 | `cyber_divine_hexagram` | `question`, `manual_lines?` | 完整周易六十四卦三币摇卦（本卦/动爻/变卦/工程指南） |
 | `cyber_book_of_answers` | `question?`, `category?` | 翻阅 128 签赛博答案之书（5 大章节） |
 | `cyber_git_fengshui` | `repo_path?` | 真实扫描 Git 仓库状态与近 20 次提交（非 Git 自动目录扫描） |
 | `cyber_auspicious_moment` | `action?`, `identifier?` | 未来 24h 十二时辰择吉矩阵 + 变量/项目名赛博五格测吉 |
 | `cyber_talisman_draw` | `wish?`, `keeper?`, `comment_style?` | 绘制可粘贴进源码注释的镇宅电子灵符 |
+| `cyber_bug_exorcism` | `error_message`, `language?` | 16 类真实报错妖魔诊断 + 硬件关联分析 + 三步破局清单 |
+| `cyber_deploy_check` | `service_name?`, `repo_path?` | 一键发版红绿灯综合体检（Git + 硬件 + 时辰 + 卦象） |
 
-### 3 个 Resources & 3 个 Prompts
+### 4 个 Resources & 4 个 Prompts
 
-- **Resources**：`almanac://telemetry/live`、`almanac://today/markdown`、`almanac://hexagrams/index`
-- **Prompts**：`daily-standup-divination`、`pre-deploy-ritual`、`rubber-duck-exorcism`
+- **Resources**：`almanac://telemetry/live`、`almanac://today/markdown`、`almanac://hexagrams/index`、`almanac://system/diagnostics`
+- **Prompts**：`daily-standup-divination`、`pre-deploy-ritual`、`rubber-duck-exorcism`、`bug-stacktrace-exorcism`
 
 ---
 
